@@ -63,6 +63,7 @@ export function createPeds(scene: THREE.Scene, density = 1): Ped[] {
           t: Math.random(), speed: 1.1 + Math.random() * 0.9, phase: Math.random() * 6.28,
         };
         ped.mesh.position.set(ped.from.x, 0, ped.from.z);
+        ped.mesh.userData.ped = ped;
         scene.add(ped.mesh);
         peds.push(ped);
       }
@@ -70,6 +71,17 @@ export function createPeds(scene: THREE.Scene, density = 1): Ped[] {
   }
   return peds;
 }
+
+export const PED_LINES = [
+  'Nice night for a walk.',
+  'Have you seen the lights on Neon Avenue?',
+  'Watch the traffic — nobody stops here.',
+  'You look new in town.',
+  'Busy day. Busy city.',
+  'Rent goes up every month, I swear.',
+  'Try the phone — there is always work on it.',
+  'Did you hear about the towers?',
+];
 
 export function updatePeds(peds: Ped[], dt: number, time: number): void {
   for (const ped of peds) {

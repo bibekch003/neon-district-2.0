@@ -50,16 +50,29 @@ export function makeCarMesh(type: VehicleType, colorOverride?: number): THREE.Gr
 
   const body = new THREE.Mesh(new THREE.BoxGeometry(type.halfExtents[0] * 2, type.halfExtents[1] * 2, type.halfExtents[2] * 2), bodyMat);
   body.position.y = type.halfExtents[1] + 0.17;
+  body.castShadow = true;
+  body.receiveShadow = true;
   g.add(body);
 
   const cabin = new THREE.Mesh(new THREE.BoxGeometry(type.cabin[0], type.cabin[1], type.cabin[2]), bodyMat);
   cabin.position.set(0, type.halfExtents[1] * 2 + 0.45, -0.25);
+  cabin.castShadow = true;
   g.add(cabin);
+
+  // windscreen + rear glass (dark glass, slight sheen)
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x18242f, roughness: 0.15, metalness: 0.6 });
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(type.cabin[0] * 0.86, type.cabin[1] * 0.62, 0.06), glassMat);
+  glass.position.set(0, type.halfExtents[1] * 2 + 0.5, 0.78);
+  g.add(glass);
+  const rear = new THREE.Mesh(new THREE.BoxGeometry(type.cabin[0] * 0.86, type.cabin[1] * 0.5, 0.06), glassMat);
+  rear.position.set(0, type.halfExtents[1] * 2 + 0.5, -1.28);
+  g.add(rear);
 
   [[-0.95, 1.35], [0.95, 1.35], [-0.95, -1.4], [0.95, -1.4]].forEach((p) => {
     const w = new THREE.Mesh(wheelGeo, wheelMat);
     w.rotation.z = Math.PI / 2;
     w.position.set(p[0], 0.42, p[1]);
+    w.castShadow = true;
     g.add(w);
   });
 

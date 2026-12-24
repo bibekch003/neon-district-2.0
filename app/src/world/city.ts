@@ -70,6 +70,7 @@ export function buildCity(scene: THREE.Scene): CityWorld {
       new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }),
     );
     ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
     root.add(ground);
   }
 
@@ -89,6 +90,7 @@ export function buildCity(scene: THREE.Scene): CityWorld {
 
       const slab = new THREE.Mesh(new THREE.BoxGeometry(CITY.block, 0.3, CITY.block), sidewalkMat);
       slab.position.set(cx, 0.15, cz);
+      slab.receiveShadow = true;
       root.add(slab);
 
       const cell = half - 3.5;
@@ -120,6 +122,8 @@ export function buildCity(scene: THREE.Scene): CityWorld {
             [sideMat, sideMat, roofMat, roofMat, sideMat, sideMat],
           );
           mesh.position.set(sx, h / 2 + 0.3, sz);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
           root.add(mesh);
 
           if (h > 24) {
@@ -141,6 +145,7 @@ export function buildCity(scene: THREE.Scene): CityWorld {
           root.add(trunk);
           const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(1.5, 0), treeLeafMat);
           leaf.position.set(px, 3.4, pz);
+          leaf.castShadow = true;
           root.add(leaf);
         } else {
           const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 5.4, 6), lampPoleMat);

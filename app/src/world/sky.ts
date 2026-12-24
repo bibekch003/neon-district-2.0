@@ -19,6 +19,12 @@ export class SkySystem {
   private rainPos: Float32Array | null = null;
   private rainCount = 1400;
 
+  private stars: THREE.Points | null = null;
+  private bgCanvas: HTMLCanvasElement | null = null;
+  private bgTexture: THREE.CanvasTexture | null = null;
+  private bgLastDay = -1;
+  private bgLastCloud = -1;
+
   constructor(
     private readonly scene: THREE.Scene,
     private readonly sun: THREE.DirectionalLight,
@@ -27,6 +33,55 @@ export class SkySystem {
     private readonly lampBulbMat: THREE.MeshStandardMaterial,
   ) {
     this.buildRain();
+    this.buildStars();
+    this.buildBackground();
+  }
+
+  private buildStars(): void {
+    const n = 900;
+    const pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const r = 700 + Math.random() * 400;
+      const th = Math.random() * Math.PI * 2;
+      const ph = Math.acos(2 * Math.random() - 1);
+      pos[i * 3] = r * Math.sin(ph) * Math.cos(th);
+      pos[i * 3 + 1] = Math.abs(r * Math.cos(ph)) * 0.8 + 60;
+      pos[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({ color: 0xcfe4ff, size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false });
+    this.stars = new THREE.Points(geo, mat);
+    this.stars.frustumCulled = false;
+    this.scene.add(this.stars);
+  }
+
+  private buildBackground(): void {
+    const c = document.createElement('canvas');
+    c.width = 2; c.height = 64;
+    this.bgCanvas = c;
+    this.bgTexture = new THREE.CanvasTexture(c);
+    this.bgTexture.colorSpace = THREE.SRGBColorSpace;
+    this.scene.background = this.bgTexture;
+  }
+
+  /** Vertical sky gradient, redrawn only when the sky colour actually shifts. */
+  private paintBackground(dayAmt: number, cloud: number): void {
+    if (!this.bgCanvas || !this.bgTexture) return;
+    if (Math.abs(dayAmt - this.bgLastDay) < 0.01 && Math.abs(cloud - this.bgLastCloud) < 0.01) return;
+    this.bgLastDay = dayAmt; this.bgLastCloud = cloud;
+
+    const top = SKY_NIGHT.clone().lerp(SKY_DAY, dayAmt).lerp(SKY_CLOUDY, cloud * 0.4);
+    const horizon = top.clone().lerp(new THREE.Color(0xffffff), 0.28 * (1 - cloud * 0.5));
+
+    const ctx = this.bgCanvas.getContext('2d')!;
+    const g = ctx.createLinearGradient(0, 0, 0, 64);
+    g.addColorStop(0, '#' + top.getHexString());
+    g.addColorStop(0.72, '#' + horizon.getHexString());
+    g.addColorStop(1, '#' + horizon.getHexString());
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 2, 64);
+    this.bgTexture.needsUpdate = true;
   }
 
   private buildRain(): void {
@@ -60,8 +115,12 @@ export class SkySystem {
     const dayAmt = Math.max(0, Math.min(1, elev * 2 + 0.55)) * (1 - this.cloud * 0.45);
 
     const sky = SKY_NIGHT.clone().lerp(SKY_DAY, dayAmt).lerp(SKY_CLOUDY, this.cloud * 0.35);
-    this.scene.background = sky;
+    this.paintBackground(dayAmt, this.cloud);
     if (this.scene.fog) (this.scene.fog as THREE.Fog).color.copy(sky);
+
+    if (this.stars) {
+      (this.stars.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - dayAmt * 1.4) * (1 - this.cloud * 0.6);
+    }
 
     this.sun.intensity = (0.15 + dayAmt * 2.3) * (1 - this.cloud * 0.5);
     this.hemi.intensity = 0.35 + dayAmt * 0.95;

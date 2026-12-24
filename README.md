@@ -11,12 +11,13 @@ The repository root is the **built game** (served by GitHub Pages). The full sou
 | Key | Action |
 | --- | --- |
 | `W A S D` | Move on foot · throttle and steer in a vehicle |
-| Mouse | Look (click the canvas to capture the pointer) |
+| Mouse | Look — click the canvas to capture the pointer, `Esc` to release |
 | `Shift` | Sprint |
 | `Space` | Jump |
 | `F` | Enter / exit the nearest car |
 | Click | Walk to a spot · click a car to walk over and get in |
-| `Tab` | Phone — map, jobs, profile, settings |
+| `Tab` / toolbar | Phone — map, jobs, profile, settings |
+| Toolbar (bottom-left) | PHONE · MAP · SOUND · MENU — clickable without the keyboard |
 | `M` | Mute audio |
 | `Esc` | Pause / release mouse |
 
@@ -36,5 +37,7 @@ cp -r dist/. ../   # publish the new build to the repo root
 - Cars (sedan / sports / SUV), traffic, pedestrians, crates
 - Data-driven missions (8 playable), phone with map and job list, save/load
 - Weather (clear / cloudy / rain / fog), day/night, audio, graphics presets
+- ACES tone mapping, soft shadows, sky gradient, stars at night
+- Click pedestrians to talk, click cars to walk to them and get in, click ground to walk there
 
 See [`app/docs/FEATURE-STATUS.md`](app/docs/FEATURE-STATUS.md) for the honest checklist of what is and isn't implemented.

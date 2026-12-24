@@ -18,14 +18,15 @@ Open the printed URL. Click **NEW GAME**.
 | Key | Action |
 |-----|--------|
 | WASD | walk / drive |
-| Mouse | look (pointer lock; drag also works when unlocked) |
+| Mouse | look — click the canvas to capture the pointer, Esc to release |
 | Shift | sprint |
 | Space | jump |
 | F | enter / exit the nearest car |
 | Click ground | walk to that spot · click a car to walk to it and get in |
-| Tab | phone (map, jobs, profile, settings) |
+| Tab / toolbar | phone (map, jobs, profile, settings) |
 | M | mute audio |
-| Esc | release mouse / pause menu |
+| Esc | pause menu / release mouse |
+| Toolbar (bottom-left) | PHONE · MAP · SOUND · MENU — clickable without the keyboard |
 
 ## Project layout
 
@@ -58,3 +59,9 @@ src/
 ## Status
 
 See `docs/FEATURE-STATUS.md` — it lists what is implemented and what is not.
+
+## Accessibility & interaction
+
+- On-screen **toolbar** (bottom-left): PHONE, MAP, SOUND, MENU — the mouse stays free until you click the canvas, so the UI is always clickable.
+- Click a **pedestrian** to hear a line of dialogue, click a **car** to walk to it and get in, click the **ground** to walk there.
+- All key actions also have keys: Tab (phone), M (sound), Esc (pause).

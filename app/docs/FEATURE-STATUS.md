@@ -49,3 +49,10 @@ headless browser test; "not done" = not in this delivery.
 Headless (software WebGL, ~5 fps) is not representative. No profile has been
 taken on real hardware yet. The physics tier numbers from the test run:
 near 1 / mid 7 / far 16 with 16 bodies unloaded and 6 chunks loaded.
+
+## Visual pass (v2.1)
+
+- ACES filmic tone mapping, PCF soft shadows from a player-following sun, sky gradient background, stars at night.
+- Cars gained windscreens and cast shadows; buildings and trees cast shadows; ground receives them.
+- On-screen toolbar (phone / map / sound / menu); pointer capture is opt-in so UI stays clickable.
+- Click pedestrians for a line of dialogue.

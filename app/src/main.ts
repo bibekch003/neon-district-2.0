@@ -12,7 +12,7 @@ import { ChunkStreamer } from './physics/ChunkStreamer';
 import { buildCity } from './world/city';
 import { SkySystem } from './world/sky';
 import { makeCarMesh, VEHICLE_TYPES, VEHICLE_IDS, quatFromYaw, type Car } from './vehicles/vehicles';
-import { createPeds, updatePeds, makeHuman } from './ai/pedestrians';
+import { createPeds, updatePeds, makeHuman, PED_LINES } from './ai/pedestrians';
 import { Input } from './core/input';
 import { AudioSystem } from './audio/audio';
 import { Hud, makeMarker } from './ui/hud';
@@ -27,6 +27,10 @@ const canvas = document.getElementById('gl') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x8fb4d6);
@@ -38,7 +42,17 @@ const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x2a2f36, 1.2);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff2d6, 2.2);
 sun.position.set(80, 140, 60);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -110;
+sun.shadow.camera.right = 110;
+sun.shadow.camera.top = 110;
+sun.shadow.camera.bottom = -110;
+sun.shadow.camera.near = 10;
+sun.shadow.camera.far = 420;
+sun.shadow.bias = -0.0006;
 scene.add(sun);
+scene.add(sun.target);
 const fill = new THREE.DirectionalLight(0x6f8bb0, 0.5);
 fill.position.set(-60, 40, -80);
 scene.add(fill);
@@ -70,6 +84,7 @@ const PLAYER_HALF = PLAYER.capsuleHalf + PLAYER.capsuleRadius;   // 0.9
 const PLAYER_REST = PLAYER_HALF + PLAYER.skin;
 
 const playerMesh = makeHuman(0x4fd0e0, 0x1d2733, 0xd7a982);
+playerMesh.group.traverse((o) => { (o as THREE.Mesh).castShadow = true; });
 scene.add(playerMesh.group);
 
 const player = { x: 0, z: 30, y: 0, vy: 0, yaw: 0, onGround: true, inCar: null as Car | null };
@@ -377,8 +392,30 @@ function pickCarAt(clientX: number, clientY: number): Car | null {
   return null;
 }
 
+function pickPedAt(clientX: number, clientY: number): any | null {
+  ndc.x = (clientX / window.innerWidth) * 2 - 1;
+  ndc.y = -(clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(scene.children, true);
+  for (const h of hits) {
+    let o: any = h.object;
+    while (o) {
+      if (o.userData && o.userData.ped) return o.userData.ped;
+      o = o.parent;
+    }
+  }
+  return null;
+}
+
 input.onWorldClick = (cx, cy) => {
   if (!started) return;
+  const ped = pickPedAt(cx, cy);
+  if (ped && !player.inCar) {
+    const line = PED_LINES[(Math.abs(Math.floor(ped.from.x + ped.from.z)) % PED_LINES.length)];
+    hud.toast('“' + line + '”');
+    audio.click();
+    return;
+  }
   const car = pickCarAt(cx, cy);
   if (car && !player.inCar) {
     if (Math.hypot(player.x - car.x, player.z - car.z) < 6) enterCar(car);
@@ -465,6 +502,11 @@ function animate(): void {
 
   sky.update(dt, camera.position);
   audio.setRain(sky.wetnessLevel);
+
+  /* keep the shadow camera centred on the player */
+  sun.position.set(player.x + 80, 140, player.z + 60);
+  sun.target.position.set(player.x, 0, player.z);
+  sun.target.updateMatrixWorld();
 
   /* ---- on foot ---- */
   if (!player.inCar) {
@@ -680,8 +722,9 @@ function beginPlay(): void {
   started = true;
   startEl.classList.add('hidden');
   audio.start();
-  input.requestLock();
-  setTimeout(() => document.getElementById('hint')?.classList.add('fade'), 12000);
+  // the mouse stays free so the toolbar / phone are clickable; clicking the
+  // canvas captures the pointer for look control (Esc releases it again)
+  setTimeout(() => document.getElementById('hint')?.classList.add('fade'), 14000);
   setObjectiveText();
   updateMarker();
 }
@@ -703,7 +746,6 @@ if (!saves.hasSave()) continueBtn.disabled = true;
 
 document.getElementById('resumeBtn')!.addEventListener('click', () => {
   pauseEl.classList.add('hidden');
-  input.requestLock();
 });
 document.getElementById('saveBtn')!.addEventListener('click', () => {
   autosave();
@@ -730,6 +772,23 @@ window.addEventListener('keydown', (e) => {
 document.getElementById('soundBtn')?.addEventListener('click', () => {
   audio.setEnabled(!audio.enabled);
   document.getElementById('soundBtn')!.classList.toggle('off', !audio.enabled);
+});
+
+/* on-screen toolbar: phone, map, sound, pause — so nothing needs a keyboard */
+document.getElementById('tbPhone')?.addEventListener('click', () => { audio.click(); phone.toggle(); });
+document.getElementById('tbMap')?.addEventListener('click', () => {
+  audio.click();
+  if (!phone.open) phone.toggle();
+  phone.showTab('map');
+});
+document.getElementById('tbSound')?.addEventListener('click', () => {
+  audio.setEnabled(!audio.enabled);
+  document.getElementById('tbSound')?.classList.toggle('off', !audio.enabled);
+});
+document.getElementById('tbMenu')?.addEventListener('click', () => {
+  audio.click();
+  if (document.pointerLockElement) document.exitPointerLock();
+  pauseEl.classList.toggle('hidden');
 });
 
 /* ------------------------------------------------------------------ */
