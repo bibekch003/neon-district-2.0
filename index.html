@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#07090f" />
+<title>NEON DISTRICT 2.0 — The city never sleeps</title>
+  <script type="module" crossorigin src="./assets/index-JYoUCCbA.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-Dv4l3qKV.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div class="hud-tl">
+    <div class="hud-chip"><span class="dot"></span><span id="hud-district">Neon Avenue</span></div>
+    <div class="hud-money" id="hud-money">$250</div>
+    <div class="hud-xp"><div class="xp-bar"><i id="hud-xp-fill"></i></div><span id="hud-level">LV 1</span></div>
+  </div>
+  <div class="hud-tr">
+    <div class="hud-chip" id="hud-clock">19:30</div>
+    <div class="hud-chip" id="hud-weather">Clear</div>
+  </div>
+  <div class="hud-bl">
+    <div class="hud-objective" id="hud-objective"><span class="label">No active mission</span><strong id="hud-objective-text">Open the phone to pick a job</strong></div>
+  </div>
+  <div class="hud-br">
+    <div class="hud-speed hidden" id="hud-speed"><strong id="hud-speed-val">0</strong><span>km/h</span><i id="hud-fuel"></i></div>
+    <div class="hud-health"><i id="hud-health-fill"></i></div>
+  </div>
+  <div class="hud-prompt hidden" id="hud-prompt">Press <kbd>F</kbd> to interact</div>
+  <canvas id="minimap" width="180" height="180"></canvas>
+</div>
+
+<!-- Dialogue -->
+<div id="dialog" class="dialog hidden">
+  <div class="dialog-box">
+    <div class="dialog-speaker" id="dialog-speaker">MARCUS</div>
+    <p class="dialog-text" id="dialog-text"></p>
+    <div class="dialog-choices" id="dialog-choices"></div>
+    <button class="btn ghost small" id="dialog-next">Continue ▸</button>
+  </div>
+</div>
+
+<!-- Main menu -->
+<div id="screen-menu" class="screen">
+  <div class="menu-wrap">
+    <div class="brand">
+      <div class="brand-kicker">A city that never sleeps</div>
+      <h1>NEON<span>DISTRICT</span><em>2.0</em></h1>
+      <p class="tagline">THE CITY NEVER SLEEPS.</p>
+    </div>
+    <div class="menu-buttons">
+      <button class="btn primary" id="btn-continue">Continue</button>
+      <button class="btn" id="btn-new">New Game</button>
+      <button class="btn" id="btn-load">Load Game</button>
+      <button class="btn" id="btn-settings-menu">Settings</button>
+      <button class="btn" id="btn-credits">Credits</button>
+    </div>
+    <div class="menu-foot">Three.js · Rapier physics · WebGL · IndexedDB save · v2.0</div>
+  </div>
+</div>
+
+<!-- Pause -->
+<div id="screen-pause" class="screen hidden">
+  <div class="panel">
+    <h2>PAUSED</h2>
+    <div class="menu-buttons">
+      <button class="btn primary" id="btn-resume">Resume</button>
+      <button class="btn" id="btn-save">Save Game</button>
+      <button class="btn" id="btn-load-pause">Load Game</button>
+      <button class="btn" id="btn-settings-pause">Settings</button>
+      <button class="btn" id="btn-quit">Quit to Menu</button>
+    </div>
+  </div>
+</div>
+
+<!-- Settings -->
+<div id="screen-settings" class="screen hidden">
+  <div class="panel">
+    <h2>SETTINGS</h2>
+    <label class="row"><span>Graphics preset</span>
+      <select id="set-quality">
+        <option value="performance">Performance</option>
+        <option value="balanced">Balanced</option>
+        <option value="ultra">Ultra</option>
+      </select>
+    </label>
+    <label class="row"><span>Mouse sensitivity</span><input type="range" id="set-sensitivity" min="5" max="50" value="22" /></label>
+    <label class="row"><span>Volume</span><input type="range" id="set-volume" min="0" max="100" value="60" /></label>
+    <label class="row"><span>Mute audio</span><input type="checkbox" id="set-mute" /></label>
+    <div class="menu-buttons"><button class="btn primary" id="btn-settings-back">Back</button></div>
+  </div>
+</div>
+
+<!-- Load / save -->
+<div id="screen-load" class="screen hidden">
+  <div class="panel">
+    <h2 id="load-title">LOAD GAME</h2>
+    <div id="slot-list" class="slot-list"></div>
+    <div class="menu-buttons">
+      <button class="btn" id="btn-export">Export save</button>
+      <button class="btn" id="btn-import">Import save</button>
+      <input type="file" id="import-file" accept="application/json" hidden />
+      <button class="btn primary" id="btn-load-back">Back</button>
+    </div>
+  </div>
+</div>
+
+<!-- Phone -->
+<div id="screen-phone" class="phone hidden">
+  <div class="phone-frame">
+    <div class="phone-top">
+      <span id="phone-time">19:30</span>
+      <span class="phone-title">NEON OS</span>
+      <button class="x" id="phone-close">✕</button>
+    </div>
+    <div class="phone-tabs">
+      <button data-tab="missions" class="tab active">Missions</button>
+      <button data-tab="map" class="tab">Map</button>
+      <button data-tab="journal" class="tab">Journal</button>
+      <button data-tab="bank" class="tab">Bank</button>
+      <button data-tab="profile" class="tab">Profile</button>
+    </div>
+    <div class="phone-body">
+      <div data-panel="missions" class="panel-tab"></div>
+      <div data-panel="map" class="panel-tab hidden"><canvas id="map-canvas" width="320" height="320"></canvas><div class="map-legend">▲ you · ◆ objective · ■ garage</div></div>
+      <div data-panel="journal" class="panel-tab hidden"></div>
+      <div data-panel="bank" class="panel-tab hidden"></div>
+      <div data-panel="profile" class="panel-tab hidden"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Shop -->
+<div id="screen-shop" class="screen hidden">
+  <div class="panel wide">
+    <h2>VEHICLE DEALERSHIP</h2>
+    <div id="shop-list" class="shop-list"></div>
+    <div class="menu-buttons"><button class="btn primary" id="shop-close">Close</button></div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+<div id="fade" class="fade"></div>
+
+</body>
+</html>
