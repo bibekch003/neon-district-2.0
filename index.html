@@ -1,149 +1,156 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="theme-color" content="#07090f" />
-<title>NEON DISTRICT 2.0 — The city never sleeps</title>
-  <script type="module" crossorigin src="./assets/index-JYoUCCbA.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-Dv4l3qKV.css">
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>NEON DISTRICT 2.0 — The City Never Sleeps</title>
+<meta name="description" content="NEON DISTRICT 2.0 — open-world city sandbox."/>
+<meta name="theme-color" content="#05070c"/>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23070b12'/%3E%3Crect x='14' y='26' width='14' height='24' fill='%235fe3f5'/%3E%3Crect x='36' y='14' width='14' height='36' fill='%23ffb86b'/%3E%3C/svg%3E"/>
+<style>
+:root{
+  --line: rgba(255,255,255,.14);
+  --text:#eef4fa; --dim:#9fb0c2; --cyan:#5fe3f5; --amber:#ffb86b; --green:#5ff0a8; --red:#ff7a7a;
+  --mono:'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+  --display:'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;background:#05070c;color:var(--text);font-family:var(--display)}
+button{font-family:inherit;color:inherit}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hidden{display:none !important}
+
+/* HUD */
+#hud{position:fixed;top:14px;left:14px;z-index:10;display:flex;flex-direction:column;gap:5px;max-width:min(260px,56vw)}
+.panel{background:rgba(8,12,18,.62);border:1px solid var(--line);border-radius:9px;padding:6px 9px;backdrop-filter:blur(10px)}
+#money{font-family:var(--mono);font-size:14px;color:var(--green)}
+#money small{font-size:7.5px;letter-spacing:.14em;color:var(--dim);display:block;margin-bottom:1px}
+#objective{font-size:10.5px;line-height:1.35;color:#dce8f4}
+#objective b{display:block;font-family:var(--mono);font-size:7.5px;letter-spacing:.16em;color:var(--cyan);font-weight:400;margin-bottom:2px}
+#xpbar{height:3px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:5px}
+#xpbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#39cfe0,#7ff0ff);transition:width .4s}
+
+#mapWrap{position:fixed;top:14px;right:14px;z-index:10;padding:8px;border-radius:14px;background:rgba(8,12,18,.62);border:1px solid var(--line);backdrop-filter:blur(10px)}
+#minimap{display:block;border-radius:8px;width:120px;height:120px}
+#soundBtn{position:fixed;right:14px;top:160px;z-index:25;width:30px;height:30px;border-radius:9px;border:1px solid var(--line);background:rgba(8,12,18,.62);color:#cfe6f5;cursor:pointer;font-size:13px;display:grid;place-items:center}
+#soundBtn.off{opacity:.45}
+
+#hint{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:10;font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:#93a6b8;background:rgba(8,12,18,.55);border:1px solid var(--line);border-radius:10px;padding:8px 14px;text-align:center;transition:opacity .6s}
+#hint b{color:var(--cyan);font-weight:400}
+#hint.fade{opacity:0}
+
+#vignette{position:fixed;inset:0;z-index:5;pointer-events:none;background:radial-gradient(115% 90% at 50% 45%, transparent 55%, rgba(0,0,0,.45) 100%)}
+#cross{position:fixed;left:50%;top:50%;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;background:rgba(255,255,255,.85);box-shadow:0 0 0 1.5px rgba(0,0,0,.45);z-index:6;pointer-events:none;display:none}
+#cross.on{display:block}
+#prompt{position:fixed;left:50%;bottom:74px;transform:translateX(-50%);z-index:11;display:none;font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:#04121a;background:var(--cyan);padding:8px 14px;border-radius:9px}
+#prompt.on{display:block}
+#toast{position:fixed;left:50%;top:20%;transform:translateX(-50%);z-index:12;opacity:0;pointer-events:none;font-size:16px;color:#eaf6ff;background:rgba(8,14,22,.86);border:1px solid rgba(95,227,245,.45);border-radius:12px;padding:12px 20px;transition:opacity .35s, transform .35s}
+#toast.on{opacity:1;transform:translateX(-50%) translateY(-6px)}
+#speedo{position:fixed;right:16px;bottom:16px;z-index:10;display:none;align-items:baseline;gap:6px;padding:9px 14px;border-radius:12px;background:rgba(8,12,18,.62);border:1px solid var(--line);font-family:var(--mono)}
+#speedo.on{display:flex}
+#speedo span{font-size:22px;color:#eaf6ff;min-width:44px;text-align:right}
+#speedo small{font-size:9px;letter-spacing:.18em;color:var(--dim)}
+
+/* overlays */
+.overlay{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:18px;background:radial-gradient(120% 90% at 50% 40%, rgba(4,7,12,.72), rgba(2,4,7,.94) 90%)}
+.card{width:min(620px,100%);max-height:92vh;overflow:auto;padding:clamp(22px,4vw,38px);border:1px solid var(--line);border-radius:20px;background:linear-gradient(180deg, rgba(12,19,31,.92), rgba(7,11,18,.88));box-shadow:0 40px 100px -50px #000}
+.eyebrow{font-family:var(--mono);font-size:10px;letter-spacing:.24em;color:var(--cyan);text-transform:uppercase}
+h1{font-size:clamp(34px,7vw,64px);line-height:.94;letter-spacing:-.035em;margin:12px 0 0;font-weight:600}
+.lede{font-size:clamp(15px,2vw,18px);color:#c3d5e6;margin:16px 0 0;line-height:1.5}
+.sub{font-size:13.5px;color:var(--dim);line-height:1.6;margin:12px 0 22px;max-width:54ch}
+.btn{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:13px 26px;border-radius:12px;border:1px solid rgba(95,227,245,.45);background:linear-gradient(180deg, rgba(95,227,245,.18), rgba(95,227,245,.06));color:#eafaff;font-size:14px;letter-spacing:.05em;font-weight:500;transition:.2s}
+.btn:hover{background:linear-gradient(180deg, rgba(95,227,245,.32), rgba(95,227,245,.1));transform:translateY(-1px)}
+.btn.small{padding:8px 14px;font-size:11px;border-radius:9px}
+.btn[disabled]{opacity:.4;pointer-events:none}
+.btn.ghost{border-color:var(--line);background:transparent;color:var(--dim)}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.hint{font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:#6d8298;margin-top:14px}
+
+/* phone */
+#phone{position:fixed;right:16px;top:50%;transform:translateY(-50%);z-index:30;width:min(420px,92vw);max-height:86vh;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:22px;background:linear-gradient(180deg, rgba(12,19,31,.96), rgba(7,11,18,.94));box-shadow:0 30px 90px -30px #000;overflow:hidden}
+#phoneTabs{display:flex;gap:4px;padding:10px;border-bottom:1px solid var(--line)}
+#phoneTabs button{flex:1;padding:8px 4px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--dim);font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;cursor:pointer}
+#phoneTabs button.on{color:#04121a;background:var(--cyan);border-color:var(--cyan)}
+.phone-body{padding:12px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+#phoneMap{width:100%;aspect-ratio:1;border-radius:12px;border:1px solid var(--line);cursor:crosshair}
+.phone-card{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:rgba(255,255,255,.02);font-size:12.5px;line-height:1.45}
+.phone-card b{font-family:var(--mono);font-size:9px;letter-spacing:.18em;color:var(--cyan);font-weight:400;display:block;margin-bottom:4px}
+.phone-card h4{margin:0 0 4px;font-size:15px}
+.phone-card p{margin:4px 0;color:#b9c8d6}
+.phone-card .reward{color:var(--amber);font-family:var(--mono);font-size:10.5px}
+.phone-card.active{border-color:rgba(255,184,107,.5)}
+.phone-card .btn{margin-top:6px}
+
+@media (max-width:640px){
+  #hud{max-width:56vw}
+  #minimap{width:96px;height:96px}
+  #hint{font-size:9px;padding:7px 10px;letter-spacing:.06em;white-space:normal;max-width:92vw}
+}
+</style>
+  <script type="module" crossorigin src="./assets/index-BvehXGLa.js"></script>
 </head>
 <body>
-<canvas id="game"></canvas>
+<canvas id="gl"></canvas>
+<div id="vignette"></div>
+<div id="cross"></div>
 
-<!-- HUD -->
-<div id="hud" class="hidden">
-  <div class="hud-tl">
-    <div class="hud-chip"><span class="dot"></span><span id="hud-district">Neon Avenue</span></div>
-    <div class="hud-money" id="hud-money">$250</div>
-    <div class="hud-xp"><div class="xp-bar"><i id="hud-xp-fill"></i></div><span id="hud-level">LV 1</span></div>
-  </div>
-  <div class="hud-tr">
-    <div class="hud-chip" id="hud-clock">19:30</div>
-    <div class="hud-chip" id="hud-weather">Clear</div>
-  </div>
-  <div class="hud-bl">
-    <div class="hud-objective" id="hud-objective"><span class="label">No active mission</span><strong id="hud-objective-text">Open the phone to pick a job</strong></div>
-  </div>
-  <div class="hud-br">
-    <div class="hud-speed hidden" id="hud-speed"><strong id="hud-speed-val">0</strong><span>km/h</span><i id="hud-fuel"></i></div>
-    <div class="hud-health"><i id="hud-health-fill"></i></div>
-  </div>
-  <div class="hud-prompt hidden" id="hud-prompt">Press <kbd>F</kbd> to interact</div>
-  <canvas id="minimap" width="180" height="180"></canvas>
-</div>
+<header id="hud">
+  <div class="panel" id="moneyBox"><small>BANK</small><span id="money">$0</span><div id="xpbar"><i></i></div></div>
+  <div class="panel" id="objective"><b>OBJECTIVE</b><span id="objText">Look around the district.</span></div>
+</header>
 
-<!-- Dialogue -->
-<div id="dialog" class="dialog hidden">
-  <div class="dialog-box">
-    <div class="dialog-speaker" id="dialog-speaker">MARCUS</div>
-    <p class="dialog-text" id="dialog-text"></p>
-    <div class="dialog-choices" id="dialog-choices"></div>
-    <button class="btn ghost small" id="dialog-next">Continue ▸</button>
-  </div>
-</div>
+<div id="mapWrap"><canvas id="minimap" width="120" height="120"></canvas></div>
+<button id="soundBtn" title="Sound on/off">♪</button>
 
-<!-- Main menu -->
-<div id="screen-menu" class="screen">
-  <div class="menu-wrap">
-    <div class="brand">
-      <div class="brand-kicker">A city that never sleeps</div>
-      <h1>NEON<span>DISTRICT</span><em>2.0</em></h1>
-      <p class="tagline">THE CITY NEVER SLEEPS.</p>
+<div id="speedo"><span id="speedVal">0</span><small>KM/H</small></div>
+<div id="prompt"></div>
+<div id="toast"></div>
+<div id="hint"><b>WASD</b> move · <b>mouse</b> look · <b>click</b> walk · <b>F</b> car · <b>Tab</b> phone · <b>Esc</b> menu</div>
+
+<!-- start menu -->
+<div id="start" class="overlay">
+  <div class="card">
+    <div class="eyebrow">Open-world sandbox · v2.0</div>
+    <h1>NEON<br>DISTRICT</h1>
+    <p class="lede">The city never sleeps.</p>
+    <p class="sub">Walk it, drive it, work it. Twenty-three jobs, a city that runs day and night, and a phone that keeps track of it all.</p>
+    <div class="row" style="margin:18px 0 6px">
+      <button class="btn" id="playBtn">NEW GAME</button>
+      <button class="btn ghost" id="continueBtn">CONTINUE</button>
     </div>
-    <div class="menu-buttons">
-      <button class="btn primary" id="btn-continue">Continue</button>
-      <button class="btn" id="btn-new">New Game</button>
-      <button class="btn" id="btn-load">Load Game</button>
-      <button class="btn" id="btn-settings-menu">Settings</button>
-      <button class="btn" id="btn-credits">Credits</button>
-    </div>
-    <div class="menu-foot">Three.js · Rapier physics · WebGL · IndexedDB save · v2.0</div>
+    <div class="hint">WASD move · mouse look · F enter/exit car · Tab phone · Esc menu</div>
   </div>
 </div>
 
-<!-- Pause -->
-<div id="screen-pause" class="screen hidden">
-  <div class="panel">
-    <h2>PAUSED</h2>
-    <div class="menu-buttons">
-      <button class="btn primary" id="btn-resume">Resume</button>
-      <button class="btn" id="btn-save">Save Game</button>
-      <button class="btn" id="btn-load-pause">Load Game</button>
-      <button class="btn" id="btn-settings-pause">Settings</button>
-      <button class="btn" id="btn-quit">Quit to Menu</button>
+<!-- pause menu -->
+<div id="pause" class="overlay hidden">
+  <div class="card">
+    <div class="eyebrow">Paused</div>
+    <h1 style="font-size:clamp(26px,5vw,40px)">The city waits</h1>
+    <div class="row" style="margin:18px 0 0">
+      <button class="btn" id="resumeBtn">RESUME</button>
+      <button class="btn ghost" id="saveBtn">SAVE GAME</button>
+      <button class="btn ghost" id="phoneBtn">PHONE (TAB)</button>
     </div>
+    <div class="hint">Click the window to capture the mouse again.</div>
   </div>
 </div>
 
-<!-- Settings -->
-<div id="screen-settings" class="screen hidden">
-  <div class="panel">
-    <h2>SETTINGS</h2>
-    <label class="row"><span>Graphics preset</span>
-      <select id="set-quality">
-        <option value="performance">Performance</option>
-        <option value="balanced">Balanced</option>
-        <option value="ultra">Ultra</option>
-      </select>
-    </label>
-    <label class="row"><span>Mouse sensitivity</span><input type="range" id="set-sensitivity" min="5" max="50" value="22" /></label>
-    <label class="row"><span>Volume</span><input type="range" id="set-volume" min="0" max="100" value="60" /></label>
-    <label class="row"><span>Mute audio</span><input type="checkbox" id="set-mute" /></label>
-    <div class="menu-buttons"><button class="btn primary" id="btn-settings-back">Back</button></div>
+<!-- phone -->
+<div id="phone" class="hidden">
+  <div id="phoneTabs">
+    <button data-tab="map" class="on">MAP</button>
+    <button data-tab="missions">JOBS</button>
+    <button data-tab="profile">PROFILE</button>
+    <button data-tab="settings">SETTINGS</button>
+  </div>
+  <div class="phone-body">
+    <div id="phone-map"><canvas id="phoneMap" width="360" height="360"></canvas></div>
+    <div id="phone-missions" class="hidden"></div>
+    <div id="phone-profile" class="hidden"></div>
+    <div id="phone-settings" class="hidden"></div>
   </div>
 </div>
-
-<!-- Load / save -->
-<div id="screen-load" class="screen hidden">
-  <div class="panel">
-    <h2 id="load-title">LOAD GAME</h2>
-    <div id="slot-list" class="slot-list"></div>
-    <div class="menu-buttons">
-      <button class="btn" id="btn-export">Export save</button>
-      <button class="btn" id="btn-import">Import save</button>
-      <input type="file" id="import-file" accept="application/json" hidden />
-      <button class="btn primary" id="btn-load-back">Back</button>
-    </div>
-  </div>
-</div>
-
-<!-- Phone -->
-<div id="screen-phone" class="phone hidden">
-  <div class="phone-frame">
-    <div class="phone-top">
-      <span id="phone-time">19:30</span>
-      <span class="phone-title">NEON OS</span>
-      <button class="x" id="phone-close">✕</button>
-    </div>
-    <div class="phone-tabs">
-      <button data-tab="missions" class="tab active">Missions</button>
-      <button data-tab="map" class="tab">Map</button>
-      <button data-tab="journal" class="tab">Journal</button>
-      <button data-tab="bank" class="tab">Bank</button>
-      <button data-tab="profile" class="tab">Profile</button>
-    </div>
-    <div class="phone-body">
-      <div data-panel="missions" class="panel-tab"></div>
-      <div data-panel="map" class="panel-tab hidden"><canvas id="map-canvas" width="320" height="320"></canvas><div class="map-legend">▲ you · ◆ objective · ■ garage</div></div>
-      <div data-panel="journal" class="panel-tab hidden"></div>
-      <div data-panel="bank" class="panel-tab hidden"></div>
-      <div data-panel="profile" class="panel-tab hidden"></div>
-    </div>
-  </div>
-</div>
-
-<!-- Shop -->
-<div id="screen-shop" class="screen hidden">
-  <div class="panel wide">
-    <h2>VEHICLE DEALERSHIP</h2>
-    <div id="shop-list" class="shop-list"></div>
-    <div class="menu-buttons"><button class="btn primary" id="shop-close">Close</button></div>
-  </div>
-</div>
-
-<div id="toast" class="toast"></div>
-<div id="fade" class="fade"></div>
 
 </body>
 </html>

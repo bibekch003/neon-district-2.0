@@ -2,5 +2,10 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   base: './',
-  build: { outDir: 'dist', target: 'es2022', chunkSizeWarningLimit: 1500 },
+  build: {
+    outDir: 'dist',
+    target: 'es2020',
+    chunkSizeWarningLimit: 6000,
+  },
+  server: { host: true },
 });

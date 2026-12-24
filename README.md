@@ -1,6 +1,6 @@
 # NEON DISTRICT 2.0 — THE CITY NEVER SLEEPS
 
-A single-player, open-world city sandbox built with Three.js, Rapier physics, TypeScript and Vite.
+An open-world city sandbox built with Three.js, Rapier physics, TypeScript and Vite.
 
 **Play:** https://bibekch003.github.io/neon-district-2.0/
 
@@ -10,15 +10,15 @@ The repository root is the **built game** (served by GitHub Pages). The full sou
 
 | Key | Action |
 | --- | --- |
-| `W A S D` / arrows | Move on foot · throttle & steer in a vehicle |
-| `Shift` | Sprint |
-| `Space` | Jump · brake |
-| `C` / `Ctrl` | Crouch |
-| `V` | First-person / third-person |
+| `W A S D` | Move on foot · throttle and steer in a vehicle |
 | Mouse | Look (click the canvas to capture the pointer) |
-| `F` | Interact — enter/exit vehicle, talk, garage, dealership, apartment |
-| `P` | Smartphone — missions, map, journal, bank, profile |
-| `Esc` | Pause |
+| `Shift` | Sprint |
+| `Space` | Jump |
+| `F` | Enter / exit the nearest car |
+| Click | Walk to a spot · click a car to walk over and get in |
+| `Tab` | Phone — map, jobs, profile, settings |
+| `M` | Mute audio |
+| `Esc` | Pause / release mouse |
 
 ## Rebuild from source
 
@@ -29,5 +29,12 @@ npm run build      # type-check + Vite build into app/dist
 cp -r dist/. ../   # publish the new build to the repo root
 ```
 
-See [`app/README.md`](app/README.md) and [`app/docs/FEATURE_REPORT.md`](app/docs/FEATURE_REPORT.md) for the architecture,
-the feature-by-feature status and the known limitations.
+## What's in this build
+
+- Three.js city, Rapier physics with chunk streaming and distance tiers
+- Walk, sprint, jump, third-person camera, click-to-walk
+- Cars (sedan / sports / SUV), traffic, pedestrians, crates
+- Data-driven missions (8 playable), phone with map and job list, save/load
+- Weather (clear / cloudy / rain / fog), day/night, audio, graphics presets
+
+See [`app/docs/FEATURE-STATUS.md`](app/docs/FEATURE-STATUS.md) for the honest checklist of what is and isn't implemented.

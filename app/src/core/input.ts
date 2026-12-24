@@ -1,64 +1,69 @@
+/**
+ * Keyboard + mouse input: WASD state, pointer-lock mouse look, click-to-world.
+ */
 export class Input {
-  keys = new Set<string>();
-  justPressed = new Set<string>();
-  mouse = { dx: 0, dy: 0, locked: false };
-  wheelDelta = 0;
+  keys: Record<string, boolean> = {};
+  locked = false;
+  camYaw = 0;
+  camPitch = 0.26;
+  sensitivity = 1;
+
   private canvas: HTMLCanvasElement;
+  private dragging = false;
+  private dragMoved = 0;
+  private lastX = 0;
+  private lastY = 0;
+
+  onWorldClick: ((clientX: number, clientY: number) => void) | null = null;
+  onHover: ((clientX: number, clientY: number) => void) | null = null;
+  onLockChange: ((locked: boolean) => void) | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    window.addEventListener('keydown', (e) => {
-      if (e.repeat) return;
-      this.keys.add(e.code);
-      this.justPressed.add(e.code);
-      if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+
+    document.addEventListener('keydown', (e) => {
+      this.keys[e.code] = true;
+      if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    window.addEventListener('blur', () => this.keys.clear());
+    document.addEventListener('keyup', (e) => { this.keys[e.code] = false; });
+
     document.addEventListener('mousemove', (e) => {
-      if (!this.mouse.locked) return;
-      this.mouse.dx += e.movementX;
-      this.mouse.dy += e.movementY;
+      if (!this.locked) return;
+      this.camYaw -= e.movementX * 0.0022 * this.sensitivity;
+      this.camPitch = Math.max(-0.25, Math.min(0.85, this.camPitch + e.movementY * 0.0018 * this.sensitivity));
     });
+
     document.addEventListener('pointerlockchange', () => {
-      this.mouse.locked = document.pointerLockElement === this.canvas;
+      this.locked = document.pointerLockElement === canvas;
+      this.onLockChange?.(this.locked);
     });
-    this.canvas.addEventListener('click', () => {
-      if (document.pointerLockElement !== this.canvas) this.requestLock();
+
+    canvas.addEventListener('pointerdown', (e) => {
+      this.dragging = true; this.dragMoved = 0; this.lastX = e.clientX; this.lastY = e.clientY;
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     });
-    this.canvas.addEventListener('wheel', (e) => {
-      this.wheelDelta += e.deltaY;
-    }, { passive: true });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (this.locked) return;
+      if (this.dragging) {
+        const dx = e.clientX - this.lastX, dy = e.clientY - this.lastY;
+        this.dragMoved += Math.abs(dx) + Math.abs(dy);
+        this.lastX = e.clientX; this.lastY = e.clientY;
+        this.camYaw -= dx * 0.004 * this.sensitivity;
+        this.camPitch = Math.max(-0.25, Math.min(0.85, this.camPitch + dy * 0.003 * this.sensitivity));
+        return;
+      }
+      this.onHover?.(e.clientX, e.clientY);
+    });
+
+    canvas.addEventListener('pointerup', (e) => {
+      this.dragging = false;
+      if (this.dragMoved >= 6) return;
+      if (this.locked) this.onWorldClick?.(window.innerWidth / 2, window.innerHeight / 2);
+      else if ((e as PointerEvent).pointerType === 'touch') this.onWorldClick?.(e.clientX, e.clientY);
+      else if (canvas.requestPointerLock) canvas.requestPointerLock();
+    });
   }
 
-  requestLock(): void {
-    if (document.pointerLockElement !== this.canvas) {
-      void this.canvas.requestPointerLock?.();
-    }
-  }
-
-  releaseLock(): void {
-    if (document.pointerLockElement === this.canvas) document.exitPointerLock();
-  }
-
-  isDown(code: string): boolean {
-    return this.keys.has(code);
-  }
-
-  wasPressed(code: string): boolean {
-    return this.justPressed.has(code);
-  }
-
-  /** Read and reset accumulated mouse movement for this frame. */
-  takeMouse(): { dx: number; dy: number } {
-    const out = { dx: this.mouse.dx, dy: this.mouse.dy };
-    this.mouse.dx = 0;
-    this.mouse.dy = 0;
-    return out;
-  }
-
-  endFrame(): void {
-    this.justPressed.clear();
-    this.wheelDelta = 0;
-  }
+  requestLock(): void { if (this.canvas.requestPointerLock) this.canvas.requestPointerLock(); }
 }

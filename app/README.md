@@ -1,80 +1,60 @@
-# NEON DISTRICT 2.0 — THE CITY NEVER SLEEPS
+# NEON DISTRICT 2.0
 
-A single-player, open-world city sandbox built with **Three.js**, **Rapier** physics, **TypeScript** and **Vite**.
-No backend. Everything (city, traffic, pedestrians, missions, story, economy, save) runs in the browser.
-
-> Built from scratch in this workspace — no earlier NEON DISTRICT prototype existed here, so there was nothing to migrate or back up. The original A Little Beyond Time project is untouched.
+The city never sleeps. An open-world city sandbox built with Three.js, Rapier and Vite.
 
 ## Run it
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173
+npm run dev        # dev server with hot reload
 npm run build      # type-check + production build into dist/
 npm run preview    # serve the production build
 ```
 
-The production build in `dist/` is a static site: any static host works (GitHub Pages, Netlify, a local file server).
+Open the printed URL. Click **NEW GAME**.
 
 ## Controls
 
 | Key | Action |
-| --- | --- |
-| `W A S D` / arrows | Move (on foot) · throttle & steer (in a vehicle) |
-| `Shift` | Sprint |
-| `Space` | Jump (on foot) · brake (driving) |
-| `C` / `Ctrl` | Crouch |
-| `V` | Toggle first-person / third-person |
-| Mouse | Look (click the canvas to capture the pointer) |
-| `F` | Interact — enter/exit a vehicle, talk, use garage/dealership/apartment |
-| `P` | Smartphone (missions, map, journal, bank, profile) |
-| `Esc` | Pause menu |
+|-----|--------|
+| WASD | walk / drive |
+| Mouse | look (pointer lock; drag also works when unlocked) |
+| Shift | sprint |
+| Space | jump |
+| F | enter / exit the nearest car |
+| Click ground | walk to that spot · click a car to walk to it and get in |
+| Tab | phone (map, jobs, profile, settings) |
+| M | mute audio |
+| Esc | release mouse / pause menu |
 
-## What is in the build
-
-- **City**: 8×8 block procedural grid (480 m × 480 m), 10 named districts with distinct palettes, building heights, density, traffic and NPC counts, neon banding, sidewalks, lane markings, street lights, district signs, landmarks (Hale Tower, The Arcade, Terminal One…). Streamed in 16 chunks of 120 m: visual chunks toggle and physics colliders are added/removed with distance.
-- **Player**: Rapier kinematic character controller — walk, sprint, jump, crouch, first/third person camera, mouse sensitivity.
-- **Vehicles**: three data-driven vehicles (Vortex GT sports, Meridian sedan, Hauler 4x4 truck) sharing one physics model (engine force, lateral grip, speed-scaled steering, brakes, drag, fuel, condition/damage, repair at the garage). Enter/exit, ownership, dealership, paint colour.
-- **Traffic AI**: pooled lane-following cars with spacing, distance-based simulation.
-- **Pedestrians**: pooled NPCs walking sidewalk lines, distance-based activation.
-- **Story**: 23-mission campaign across 5 chapters (data-driven), with briefings, dialogue, objectives, GPS beacon, timers, choices that change relationships and flags, rewards (cash + XP), level ups, three endings (New Dawn / City of Power / The Quiet Exit) resolved from those choices.
-- **Side missions**: 3 repeatable jobs (taxi, delivery, night cruise).
-- **Economy**: cash, bank, XP/levels, vehicle purchases, garage repair, apartment rest, phone bank transfer.
-- **Save**: IndexedDB with 4 slots (3 manual + autosave), versioned schema (v3) with migration, export/import JSON, autosave every 30 s and after missions.
-- **Phone / map / journal**: canvas world map with districts, objective and player marker; minimap; journal with chapter, characters, relationships, notes and ending.
-- **Weather & time**: day/night cycle, clear / cloudy / rain / fog with fog density transitions and rain particles; sun, hemisphere and ambient lighting respond to time.
-- **Audio**: WebAudio ambience, engine tone, rain channel, UI click, volume/mute in settings.
-
-## Architecture
+## Project layout
 
 ```
-neon-district/
-  index.html                 UI markup (HUD, menus, phone, shop, dialogue)
-  src/
-    main.ts                  boot, game loop, wiring, interactions, missions glue
-    styles.css               all UI styling
-    core/input.ts            keyboard / mouse / pointer lock
-    data/districts.ts        10 district definitions + lookup
-    data/vehicles.ts         3 vehicle definitions
-    data/missions.ts         23 main missions + 3 side missions (data-driven)
-    data/story.ts            characters, endings, journal notes
-    game/state.ts            GameState, defaults, XP/level helpers, migration
-    world/city.ts            procedural city, chunks, colliders, streaming
-    world/environment.ts     day/night, weather, fog, rain
-    player/player.ts         character controller + camera
-    vehicles/vehicle.ts      physics car (shared by all vehicles)
-    vehicles/traffic.ts      traffic AI
-    ai/pedestrians.ts        pedestrian AI
-    missions/missionSystem.ts objective tracking, timers, fail/complete
-    save/save.ts             IndexedDB slots, export/import
-    audio/audio.ts           WebAudio ambience/engine/rain
-    ui/ui.ts                 HUD, screens, dialogue, phone, map, shop
+src/
+  main.ts                 bootstrap + game loop
+  config.ts               tunables (physics, city, presets)
+  core/input.ts           keyboard, mouse, pointer lock
+  core/save.ts            versioned save slots (localStorage)
+  physics/PhysicsWorldManager.ts   fixed timestep, tiers, sleeping, unload/respawn
+  physics/ChunkStreamer.ts         static collider streaming
+  world/city.ts           procedural city (buildings, roads, props)
+  world/sky.ts            day/night + weather (clear / cloudy / rain / fog)
+  vehicles/vehicles.ts    data-driven vehicle types + mesh factory
+  ai/pedestrians.ts       sidewalk walkers
+  missions/missions.ts    data-driven mission definitions + manager
+  ui/hud.ts               HUD, minimap, prompts, toasts
+  ui/phone.ts             phone: map, jobs, profile, settings
+  audio/audio.ts          synthesised ambience, engine, chimes
 ```
 
-Adding a vehicle = one entry in `src/data/vehicles.ts`. Adding a mission = one entry in `src/data/missions.ts`.
-Adding a district = one entry in `src/data/districts.ts` (the generator picks palette, heights, density from it).
+## Adding content
 
-## Known limitations
+- **A mission**: append an entry to `MISSIONS` in `src/missions/missions.ts`
+  (`kind: 'go' | 'drive' | 'car'`, target `x/z/r`, reward). The phone job list,
+  HUD objective, marker and save state pick it up automatically.
+- **A vehicle type**: add an entry to `VEHICLE_TYPES` in `src/vehicles/vehicles.ts`
+  (mass, top speed, accel, steer rate, collider box, colours).
 
-See `docs/FEATURE_REPORT.md` for the honest feature-by-feature status, including what was not built
-(interiors, police/wanted system, cinematics, desktop packaging, full audio set, richer NPC behaviours).
+## Status
+
+See `docs/FEATURE-STATUS.md` — it lists what is implemented and what is not.
