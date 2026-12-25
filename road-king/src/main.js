@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GAME, TRUCKS, TRAILERS, CITIES, GRAPHICS_PRESETS, ECONOMY } from './config.js';
-import { World, heightAt } from './world.js';
+import { World, heightAt, groundHeight } from './world.js';
 import { TruckPhysics, buildTruckModel, buildTrailerModel } from './truck.js';
 import { TrafficSystem } from './traffic.js';
 import { WeatherSystem } from './weather.js';
@@ -76,6 +76,17 @@ export class Game {
         this.physics.engineOn = !this.physics.engineOn;
         this.ui.toast(this.physics.engineOn ? 'Engine on' : 'Engine off');
         break;
+      case 'KeyZ':
+        this.indicator.left = !this.indicator.left;
+        this.indicator.right = false;
+        break;
+      case 'KeyX':
+        this.indicator.right = !this.indicator.right;
+        this.indicator.left = false;
+        break;
+      case 'KeyV':
+        this.indicator.hazard = !this.indicator.hazard;
+        break;
       case 'KeyB':
         break;
     }
@@ -108,7 +119,8 @@ export class Game {
 
     await step(60, 'Spawning traffic and weather…');
     this.traffic = new TrafficSystem(this.scene, this.world, 90);
-    this.weather = new WeatherSystem(this.scene, this.camera);
+    this.weather = new WeatherSystem(this.scene, this.camera, this.renderer);
+    this.weather.refreshEnvironment();
 
     await step(80, 'Loading profile…');
     const saved = Career.load();
@@ -227,8 +239,9 @@ export class Game {
     this.physics.fuel = rec.fuel;
     this.physics.odometer = rec.odometer;
     this.physics.condition = { ...rec.condition };
-    this.physics.transmission = 'auto';
+    this.physics.transmission = s.settings.transmission || 'auto';
     this.physics.engineOn = true;
+    this.physics.applyUpgrades(rec.upgrades);
     this.currentRec = rec;
 
     this.truckMesh = buildTruckModel(spec, rec.paint);
@@ -250,12 +263,95 @@ export class Game {
     this.camera.fov = s.settings.fov || 70;
     this.camera.updateProjectionMatrix();
 
+    this._setupMirrors();
+    this.indicator = { left: false, right: false, hazard: false };
+
     // snap the camera to the new truck immediately
-    this.camera.position.set(startX - Math.sin(this.physics.yaw) * 18, heightAt(startX, startZ) + 8, startZ - Math.cos(this.physics.yaw) * 18);
+    this.camera.position.set(startX - Math.sin(this.physics.yaw) * 18, groundHeight(startX, startZ) + 8, startZ - Math.cos(this.physics.yaw) * 18);
     this._updateCamera(1);
 
     this.audio.startEngine(spec);
     this.ui.updateHud();
+  }
+
+  _setupMirrors() {
+    if (this.mirrorRT) {
+      this.mirrorRT.L.dispose();
+      this.mirrorRT.R.dispose();
+    }
+    this.mirrorRT = {
+      L: new THREE.WebGLRenderTarget(256, 128),
+      R: new THREE.WebGLRenderTarget(256, 128),
+    };
+    this.mirrorCam = {
+      L: new THREE.PerspectiveCamera(38, 2, 0.5, 400),
+      R: new THREE.PerspectiveCamera(38, 2, 0.5, 400),
+    };
+    const ud = this.truckMesh.userData;
+    if (ud.mirrors && ud.mirrorGlassMat) {
+      ud.mirrorGlassMat.map = this.mirrorRT.L.texture;
+      ud.mirrorGlassMat.needsUpdate = true;
+      // left mirror uses the left render target; right mirror gets its own material
+      ud.mirrorGlassMatR = ud.mirrorGlassMat.clone();
+      ud.mirrorGlassMatR.map = this.mirrorRT.R.texture;
+      ud.mirrorGlassMatR.needsUpdate = true;
+      if (ud.mirrors.R) ud.mirrors.R.material = ud.mirrorGlassMatR;
+    }
+    this.mirrorFrame = 0;
+  }
+
+  _updateMirrors() {
+    if (!this.mirrorRT || !this.truckMesh.userData.mirrors) return;
+    const preset = GRAPHICS_PRESETS[this.career.state.settings.graphics] || GRAPHICS_PRESETS.high;
+    if (!preset.shadows && this.career.state.settings.graphics === 'low') return; // low preset: static mirror tint
+    this.truckMesh.updateMatrixWorld(true);
+    this.mirrorFrame++;
+    if (this.mirrorFrame % 3 !== 0) return;
+    const ud = this.truckMesh.userData;
+    const p = this.physics;
+    const fwd = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+    const right = new THREE.Vector3(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
+    const v = new THREE.Vector3();
+    for (const side of ['L', 'R']) {
+      const pane = ud.mirrors[side];
+      if (!pane) continue;
+      pane.getWorldPosition(v);
+      const cam = this.mirrorCam[side];
+      cam.position.copy(v);
+      const dir = fwd.clone().multiplyScalar(-1).add(right.clone().multiplyScalar(side === 'L' ? -0.28 : 0.28));
+      cam.lookAt(v.x + dir.x * 20, v.y - 2.2, v.z + dir.z * 20);
+      const wasVisible = pane.visible;
+      pane.visible = false;
+      this.renderer.setRenderTarget(this.mirrorRT[side]);
+      this.renderer.render(this.scene, cam);
+      this.renderer.setRenderTarget(null);
+      pane.visible = wasVisible;
+    }
+  }
+
+  _updateLights(dt, p) {
+    const ud = this.truckMesh.userData;
+    const lit = this.lightsOn || this.weather.isNight;
+    this.headlights.forEach((h) => (h.intensity = lit ? 6 : 0));
+    ud.lightMat.emissiveIntensity = lit ? 3 : 0.6;
+    ud.brakeMat.emissiveIntensity = p.brake > 0.1 || this.keys.Space ? 3 : 0.15;
+    ud.tailMat.emissiveIntensity = lit ? 2.5 : 0.3;
+    if (ud.reverseMat) ud.reverseMat.emissiveIntensity = p.gear === -1 ? 2.5 : 0.05;
+    // indicators: blink at 1.4 Hz
+    const blinkOn = (this.time * 1.4) % 1 < 0.5;
+    const ind = this.indicator || { left: false, right: false, hazard: false };
+    const leftOn = (ind.left || ind.hazard) && blinkOn;
+    const rightOn = (ind.right || ind.hazard) && blinkOn;
+    if ((leftOn || rightOn) && !this._blinkPrev) this.audio.indicatorTick();
+    this._blinkPrev = leftOn || rightOn;
+    if (ud.amberL) ud.amberL.emissiveIntensity = leftOn ? 3.5 : 0.1;
+    if (ud.amberR) ud.amberR.emissiveIntensity = rightOn ? 3.5 : 0.1;
+    // wipers when it rains or snows
+    const wet = (this.weather.def.rain || 0) > 0.1 || (this.weather.def.snow || 0) > 0.2;
+    if (ud.wipers) {
+      const ang = wet ? Math.sin(this.time * 5.5) * 0.75 : 0;
+      ud.wipers.forEach((w, i) => (w.rotation.z = i === 0 ? ang : ang * 0.95));
+    }
   }
 
   _restoreJob() {
@@ -340,7 +436,7 @@ export class Game {
     );
     beam.position.y = 60;
     g.add(beam);
-    g.position.set(depot.ex, heightAt(depot.ex, depot.ez) + 1, depot.ez);
+    g.position.set(depot.ex, groundHeight(depot.ex, depot.ez) + 1, depot.ez);
     this.marker = g;
     this.scene.add(g);
 
@@ -458,7 +554,7 @@ export class Game {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(9, 0.8, 8, 28), new THREE.MeshBasicMaterial({ color: 0x39d98a }));
     ring.rotation.x = Math.PI / 2;
     g.add(ring);
-    g.position.set(x, heightAt(x, z) + 1, z);
+    g.position.set(x, groundHeight(x, z) + 1, z);
     this.marker = g;
     this.scene.add(g);
   }
@@ -474,7 +570,7 @@ export class Game {
 
   _updateCamera(dt) {
     const p = this.physics;
-    const y = heightAt(p.x, p.z);
+    const y = groundHeight(p.x, p.z);
     const fx = Math.sin(p.yaw);
     const fz = Math.cos(p.yaw);
     const cam = this.camera;
@@ -499,7 +595,7 @@ export class Game {
       const h = 7.2;
       const tx = p.x - fx * dist;
       const tz = p.z - fz * dist;
-      const targetY = heightAt(tx, tz) + h;
+      const targetY = groundHeight(tx, tz) + h;
       cam.position.x += (tx - cam.position.x) * Math.min(1, dt * 4);
       cam.position.z += (tz - cam.position.z) * Math.min(1, dt * 4);
       cam.position.y += (targetY - cam.position.y) * Math.min(1, dt * 3);
@@ -514,14 +610,21 @@ export class Game {
   // -------------------------------------------------------------------------
   _loop() {
     requestAnimationFrame(() => this._loop());
-    const dt = Math.min(0.05, this.clock.getDelta());
+    const raw = Math.min(0.1, this.clock.getDelta());
     if (!this.ready) return;
-    this.time += dt;
 
     if (this.state === 'playing' && !this.paused) {
-      this._update(dt);
-    } else if (this.state === 'playing' && this.paused) {
-      // keep world alive but frozen
+      // fixed timestep accumulator: simulation is frame-rate independent
+      this.acc = (this.acc || 0) + raw;
+      const STEP = 1 / 60;
+      let steps = 0;
+      while (this.acc >= STEP && steps < 5) {
+        this.time += STEP;
+        this._update(STEP);
+        this.acc -= STEP;
+        steps++;
+      }
+      if (steps === 5) this.acc = 0;
     }
     this.renderer.render(this.scene, this.camera);
   }
@@ -552,7 +655,7 @@ export class Game {
     p.update(dt, inp, this.world, surface);
 
     // --- truck mesh ---
-    const y = heightAt(p.x, p.z);
+    const y = groundHeight(p.x, p.z);
     this.truckMesh.position.set(p.x, y + p.bob * 0.2, p.z);
     this.truckMesh.rotation.y = p.yaw;
     this.truckMesh.rotation.x = p.pitch * 0.4;
@@ -564,25 +667,22 @@ export class Game {
     for (const w of this.truckMesh.userData.steerWheels) w.rotation.y = p.steer;
     if (this.truckMesh.userData.steerWheel) this.truckMesh.userData.steerWheel.rotation.z = -p.steer * 6;
 
-    // lights
-    const lit = this.lightsOn || this.weather.isNight;
-    this.headlights.forEach((h) => (h.intensity = lit ? 6 : 0));
-    this.truckMesh.userData.lightMat.emissiveIntensity = lit ? 3 : 0.6;
-    this.truckMesh.userData.brakeMat.emissiveIntensity = p.brake > 0.1 || inp.handbrake ? 3 : 0.15;
-    this.truckMesh.userData.tailMat.emissiveIntensity = lit ? 2.5 : 0.3;
+    // lights, indicators, wipers
+    this._updateLights(dt, p);
 
     // --- trailer ---
     if (p.trailer && this.trailerMesh) {
       const hitchX = p.x - Math.sin(p.yaw) * 0.6;
       const hitchZ = p.z - Math.cos(p.yaw) * 0.6;
       const ty = p.yaw + p.trailerAngle;
-      this.trailerMesh.position.set(hitchX, heightAt(hitchX, hitchZ) + 0.0, hitchZ);
+      this.trailerMesh.position.set(hitchX, groundHeight(hitchX, hitchZ) + 0.0, hitchZ);
       this.trailerMesh.rotation.y = ty;
       for (const w of this.trailerMesh.userData.wheels) w.rotation.x += spin;
     }
 
     // --- world systems ---
     this.weather.update(dt, new THREE.Vector3(p.x, y, p.z));
+    this.traffic.speedFactor = this.weather.speedFactor;
     this.traffic.update(dt, p);
     this.audio.updateEngine(p.rpm, p.throttle, p.kmh, this.camMode === 'cockpit' || this.camMode === 'passenger');
     this.audio.setRain(this.weather.def.rain || 0);
@@ -606,6 +706,13 @@ export class Game {
 
     // --- camera ---
     this._updateCamera(dt);
+    this._updateMirrors();
+
+    // auto-cancel indicators after a turn
+    if (this.indicator) {
+      if (this.indicator.left && p.steer < -0.12) this.indicator.left = false;
+      if (this.indicator.right && p.steer > 0.12) this.indicator.right = false;
+    }
 
     // --- HUD ---
     this.ui.updateHud(dt);
@@ -764,7 +871,7 @@ export class Game {
         c.mesh.position.x += (dx / dist) * speed * dt;
         c.mesh.position.z += (dz / dist) * speed * dt;
       }
-      c.mesh.position.y = heightAt(c.mesh.position.x, c.mesh.position.z);
+      c.mesh.position.y = groundHeight(c.mesh.position.x, c.mesh.position.z);
       c.mesh.rotation.y = Math.atan2(dx, dz);
     }
   }

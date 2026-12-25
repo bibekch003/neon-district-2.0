@@ -1,6 +1,19 @@
 # DEVELOPMENT STATUS — Road King (web build)
 
-_Last updated: 2026-12-25 · build 0.9.0-web_
+_Last updated: 2026-12-25 · build 2.0.0-web_
+
+## 2.0 upgrade — what changed (see CHANGELOG.md for detail)
+| Area | Status |
+|---|---|
+| Detailed truck model + cockpit + live mirrors + indicators + wipers | DONE (tested headless) |
+| Fixed 60 Hz timestep, clutch, brake fade, ABS clamp, wheel slip, upgrades wired | DONE (tested headless) |
+| Tunnel + bridge + ports + airport + dealerships + rest stops + village houses | DONE (tested headless) |
+| Traffic lane changes, weather speed factor, distance LOD | DONE (tested headless) |
+| Sky dome, clouds, stars, environment reflections, grass texture | DONE (tested headless) |
+| Exhaust layer, wind, ambience, indicator tick | DONE |
+| Paint palette, transmission setting | DONE |
+| Still missing: photoreal assets, multiplayer, native exe, force-feedback, toll geometry, cargo animations | see MISSING_ASSETS.md |
+
 
 Status legend: **DONE** = implemented and exercised in the automated headless test ·
 **PARTIAL** = implemented with limits · **NOT DONE** = not implemented.
@@ -9,7 +22,7 @@ Status legend: **DONE** = implemented and exercised in the automated headless te
 
 The build environment has no Unreal Engine, no C++ compiler and no GPU. The
 requested UE5 project therefore exists as an **uncompiled C++ scaffold**
-(`./ue5/`) and the playable game is delivered as a browser build that
+(`../RoadKingUE/`) and the playable game is delivered as a browser build that
 implements the same design with Three.js/WebGL. Nothing in this file claims a
 feature works unless it was executed in the headless Chromium test harness
 (`test_smoke.js`) or by the game code paths that test drives.
@@ -109,10 +122,10 @@ feature works unless it was executed in the headless Chromium test harness
 * `src/` — all game source.
 * `game.js` — built bundle (regenerate with esbuild, see README).
 * `DEVELOPMENT_STATUS.md`, `BUGS.md`, `MISSING_ASSETS.md` — living documents.
-* `./ue5/` — Unreal Engine 5 source scaffold.
+* `../RoadKingUE/` — Unreal Engine 5 source scaffold.
 
 ## Next steps (continuation guide)
-1. **Unreal path:** install UE 5.5 + VS 2022, open `./ue5/RoadKing.uproject`,
+1. **Unreal path:** install UE 5.5 + VS 2022, open `../RoadKingUE/RoadKing.uproject`,
    let it generate project files, compile, then replace the placeholder art with
    licensed/original meshes and build the world in the editor. See that folder's README.
 2. **Web path:** the quickest wins are wiring truck upgrades into the physics

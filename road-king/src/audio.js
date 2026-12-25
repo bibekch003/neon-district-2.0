@@ -51,6 +51,31 @@ export class AudioSystem {
       this.roadSrc.connect(this.roadFilter).connect(this.roadGain).connect(this.master);
       this.roadSrc.start();
 
+      // wind noise (scales with speed)
+      this.windSrc = this.ctx.createBufferSource();
+      this.windSrc.buffer = this.noiseBuf;
+      this.windSrc.loop = true;
+      this.windFilter = this.ctx.createBiquadFilter();
+      this.windFilter.type = 'bandpass';
+      this.windFilter.frequency.value = 520;
+      this.windFilter.Q.value = 0.6;
+      this.windGain = this.ctx.createGain();
+      this.windGain.gain.value = 0;
+      this.windSrc.connect(this.windFilter).connect(this.windGain).connect(this.master);
+      this.windSrc.start();
+
+      // ambient traffic / environment bed
+      this.ambSrc = this.ctx.createBufferSource();
+      this.ambSrc.buffer = this.noiseBuf;
+      this.ambSrc.loop = true;
+      this.ambFilter = this.ctx.createBiquadFilter();
+      this.ambFilter.type = 'lowpass';
+      this.ambFilter.frequency.value = 260;
+      this.ambGain = this.ctx.createGain();
+      this.ambGain.gain.value = 0.012;
+      this.ambSrc.connect(this.ambFilter).connect(this.ambGain).connect(this.master);
+      this.ambSrc.start();
+
       this.ready = true;
     } catch (e) {
       console.warn('Audio init failed', e);
@@ -86,6 +111,18 @@ export class AudioSystem {
       o.start();
       oscs.push({ o, h: harmonics[i] });
     }
+    // exhaust rumble layer (filtered noise gated by throttle)
+    const exhSrc = ctx.createBufferSource();
+    exhSrc.buffer = this.noiseBuf;
+    exhSrc.loop = true;
+    const exhFilter = ctx.createBiquadFilter();
+    exhFilter.type = 'lowpass';
+    exhFilter.frequency.value = 180;
+    const exhGain = ctx.createGain();
+    exhGain.gain.value = 0;
+    exhSrc.connect(exhFilter).connect(exhGain).connect(this.master);
+    exhSrc.start();
+
     // turbo whine
     const turbo = ctx.createOscillator();
     turbo.type = 'sine';
@@ -95,7 +132,7 @@ export class AudioSystem {
     turbo.connect(tg).connect(this.master);
     turbo.start();
 
-    this.engine = { g, lp, oscs, turbo, tg, base };
+    this.engine = { g, lp, oscs, turbo, tg, base, exhGain, exhFilter, exhSrc };
   }
 
   stopEngine() {
@@ -103,6 +140,7 @@ export class AudioSystem {
       try {
         this.engine.oscs.forEach(({ o }) => o.stop());
         this.engine.turbo.stop();
+        this.engine.exhSrc.stop();
       } catch (e) {}
       this.engine = null;
     }
@@ -121,11 +159,21 @@ export class AudioSystem {
 
     if (this.roadGain) this.roadGain.gain.value = Math.min(0.16, (speedKmh / 100) * 0.14) * (cabin ? 0.55 : 1);
     if (this.roadFilter) this.roadFilter.frequency.value = 280 + speedKmh * 4;
+    if (this.engine.exhGain) {
+      this.engine.exhGain.gain.value = (0.02 + throttle * 0.09) * (cabin ? 0.5 : 1);
+      this.engine.exhFilter.frequency.value = 120 + rpm * 0.12;
+    }
+    if (this.windGain) this.windGain.gain.value = Math.min(0.09, Math.pow(speedKmh / 140, 2) * 0.12) * (cabin ? 0.45 : 1);
   }
 
   setRain(amount) {
     if (!this.ready) return;
     this.rainGain.gain.value = amount * 0.22;
+  }
+
+  setAmbience(level) {
+    if (!this.ready || !this.ambGain) return;
+    this.ambGain.gain.value = 0.006 + Math.min(1, level) * 0.03;
   }
 
   horn(on) {

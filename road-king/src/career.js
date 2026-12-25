@@ -124,6 +124,7 @@ export function defaultState() {
       units: 'metric',
       mouseSteer: false,
       trafficDensity: 1,
+      transmission: 'auto',
     },
     weather: 'clear',
     lastCity: 'veltora',

@@ -2,15 +2,61 @@ import * as THREE from 'three';
 import { CITIES, HIGHWAYS } from './config.js';
 
 // ---------------------------------------------------------------------------
-// Terrain height field (gentle rolling hills, metres)
+// Terrain height field (gentle rolling hills, metres) + local terrain features
 // ---------------------------------------------------------------------------
+const TERRAIN_MODS = []; // {x, z, amp, sigma} — hills above tunnels, valleys under bridges
+
 export function heightAt(x, z) {
-  return (
+  let h =
     26 +
     15 * Math.sin(x * 0.00028) * Math.cos(z * 0.00031) +
     7 * Math.sin((x + z) * 0.00055) +
-    2.2 * Math.sin(x * 0.0013 + z * 0.0009)
-  );
+    2.2 * Math.sin(x * 0.0013 + z * 0.0009);
+  for (const m of TERRAIN_MODS) {
+    const dx = x - m.x;
+    const dz = z - m.z;
+    h += m.amp * Math.exp(-(dx * dx + dz * dz) / (2 * m.sigma * m.sigma));
+  }
+  return h;
+}
+
+// Elevated road structures: bridges (flat deck over a valley) and tunnels (flat floor under a hill)
+const BRIDGES = []; // {pts:[{x,z}], y, hw}
+const TUNNELS = []; // {pts:[{x,z}], y, hw}
+
+function segDist(px, pz, ax, az, bx, bz) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const len2 = dx * dx + dz * dz || 1;
+  let t = ((px - ax) * dx + (pz - az) * dz) / len2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+}
+
+function polyDist(x, z, pts) {
+  let best = Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const d = segDist(x, z, pts[i].x, pts[i].z, pts[i + 1].x, pts[i + 1].z);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/** Height of the drivable surface (terrain + bridges + tunnel floors). */
+export function groundHeight(x, z) {
+  let h = heightAt(x, z);
+  for (const b of BRIDGES) {
+    const d = polyDist(x, z, b.pts);
+    if (d < b.hw + 80) {
+      const t = Math.min(1, Math.max(0, (d - b.hw) / 80));
+      const blended = b.y * (1 - t) + h * t;
+      if (blended > h) h = blended;
+    }
+  }
+  for (const t of TUNNELS) {
+    if (polyDist(x, z, t.pts) < t.hw) h = t.y;
+  }
+  return h;
 }
 
 function rng(seed) {
@@ -58,6 +104,24 @@ function makeRoadTexture(lanes) {
   return t;
 }
 
+function makeGrassTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#7a8a5e';
+  g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 6000; i++) {
+    const v = 90 + Math.floor(Math.random() * 70);
+    g.fillStyle = `rgba(${v * 0.72},${v},${v * 0.6},0.35)`;
+    g.fillRect(Math.random() * 256, Math.random() * 256, 2, 3);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
 function makeWindowTexture(cols, rows, lit) {
   const c = document.createElement('canvas');
   c.width = 128;
@@ -100,6 +164,8 @@ export class World {
     this._buildCities();
     this._buildScenery();
     this._buildProps();
+    this._buildStructures();
+    this._buildLandmarks();
     this._buildMountains();
     this._buildRouteHelpers();
   }
@@ -189,6 +255,50 @@ export class World {
       c.gridIds = ids;
       c.gridN = n;
     }
+    this._planStructures();
+  }
+
+  _edgeBetween(a, b) {
+    return this.edges.find((e) => (e.a === a && e.b === b) || (e.a === b && e.b === a));
+  }
+
+  _sampleEdgeRange(edge, s0, s1, step = 15) {
+    const pts = [];
+    const n = Math.max(2, Math.ceil(Math.abs(s1 - s0) / step));
+    for (let i = 0; i <= n; i++) {
+      const p = this.edgePoint(edge, s0 + ((s1 - s0) * i) / n);
+      pts.push({ x: p.x, z: p.z });
+    }
+    return pts;
+  }
+
+  _planStructures() {
+    // Tunnel through a hill on the mountain highway (Steinbach -> Veltora)
+    const tunEdge = this._edgeBetween('steinbach', 'veltora');
+    if (tunEdge) {
+      const s0 = tunEdge.len * 0.5;
+      const mid = this.edgePoint(tunEdge, s0);
+      TERRAIN_MODS.push({ x: mid.x, z: mid.z, amp: 44, sigma: 60 });
+      // tunnel floor = terrain height at the portals (after the hill is applied) so the
+      // road runs continuously from the hillside into a flat tunnel
+      const portalA = this.edgePoint(tunEdge, s0 - 95);
+      const portalB = this.edgePoint(tunEdge, s0 + 95);
+      const y = Math.max(heightAt(portalA.x, portalA.z), heightAt(portalB.x, portalB.z));
+      const pts = this._sampleEdgeRange(tunEdge, s0 - 95, s0 + 95);
+      TUNNELS.push({ pts, y, hw: 11.5, edge: tunEdge, s0: s0 - 95, s1: s0 + 95 });
+    }
+    // Bridge across a valley on the Aldenbrook -> Port Corvane highway
+    const brEdge = this._edgeBetween('aldenbrook', 'corvane');
+    if (brEdge) {
+      const s0 = brEdge.len * 0.5;
+      const mid = this.edgePoint(brEdge, s0);
+      const y = heightAt(mid.x, mid.z);
+      TERRAIN_MODS.push({ x: mid.x, z: mid.z, amp: -26, sigma: 85 });
+      const pts = this._sampleEdgeRange(brEdge, s0 - 150, s0 + 150);
+      BRIDGES.push({ pts, y, hw: 10.5, edge: brEdge, s0: s0 - 150, s1: s0 + 150 });
+    }
+    this.bridges = BRIDGES;
+    this.tunnels = TUNNELS;
   }
 
   _edgeKind(a, b) {
@@ -315,7 +425,9 @@ export class World {
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
+    const grassTex = makeGrassTexture();
+    grassTex.repeat.set(60, 60);
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grassTex, roughness: 0.96, metalness: 0 });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     mesh.name = 'terrain';
@@ -355,8 +467,8 @@ export class World {
         const lz = p.z + nz * half;
         const rx = p.x - nx * half;
         const rz = p.z - nz * half;
-        b.pos.push(lx, heightAt(lx, lz) + 0.08, lz);
-        b.pos.push(rx, heightAt(rx, rz) + 0.08, rz);
+        b.pos.push(lx, groundHeight(lx, lz) + 0.08, lz);
+        b.pos.push(rx, groundHeight(rx, rz) + 0.08, rz);
         b.uv.push(0, dist / (e.width * 2));
         b.uv.push(1, dist / (e.width * 2));
         if (i < pts.length - 1) {
@@ -641,6 +753,300 @@ export class World {
     g.add(label);
     this.group.add(g);
     this.buildings.push({ x, z, hw: 80, hd: 20, h: 14 });
+  }
+
+  // ---------------- bridges and tunnels ----------------
+  _buildStructures() {
+    const concrete = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.95 });
+    const darkConcrete = new THREE.MeshStandardMaterial({ color: 0x30343a, roughness: 0.95, side: THREE.DoubleSide });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x8d949c, roughness: 0.5, metalness: 0.7 });
+    const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0xffe6a8, emissiveIntensity: 2.2 });
+    const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+
+    // ---- tunnels ----
+    for (const t of TUNNELS) {
+      const pts = t.pts;
+      const R = 10.2;
+      const segs = 12;
+      const pos = [];
+      const idx = [];
+      const n = pts.length;
+      for (let i = 0; i < n; i++) {
+        const a = pts[Math.max(0, i - 1)];
+        const b = pts[Math.min(n - 1, i + 1)];
+        let tx = b.x - a.x;
+        let tz = b.z - a.z;
+        const tl = Math.hypot(tx, tz) || 1;
+        tx /= tl;
+        tz /= tl;
+        const nx = -tz;
+        const nz = tx;
+        for (let k = 0; k <= segs; k++) {
+          const ang = (k / segs) * Math.PI;
+          const off = Math.cos(ang) * R;
+          const up = Math.sin(ang) * R * 0.82;
+          pos.push(pts[i].x + nx * off, t.y + up - 0.2, pts[i].z + nz * off);
+        }
+      }
+      for (let i = 0; i < n - 1; i++) {
+        for (let k = 0; k < segs; k++) {
+          const a = i * (segs + 1) + k;
+          const b = a + segs + 1;
+          idx.push(a, b, a + 1, a + 1, b, b + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      const tube = new THREE.Mesh(geo, darkConcrete);
+      tube.name = 'tunnel';
+      this.group.add(tube);
+
+      // portals at both ends + ceiling lights
+      for (const end of [0, n - 1]) {
+        const p = pts[end];
+        const q = pts[end === 0 ? 1 : n - 2];
+        const yaw = Math.atan2(q.x - p.x, q.z - p.z);
+        for (const side of [-1, 1]) {
+          const m = new THREE.Mesh(boxGeo, concrete);
+          m.position.set(p.x + Math.cos(yaw) * side * (R + 0.4), t.y + 5, p.z - Math.sin(yaw) * side * (R + 0.4));
+          m.scale.set(1.6, 12, 2.4);
+          m.rotation.y = yaw;
+          this.group.add(m);
+        }
+        const top = new THREE.Mesh(boxGeo, concrete);
+        top.position.set(p.x, t.y + 11.2, p.z);
+        top.scale.set((R + 1.2) * 2, 1.4, 2.4);
+        top.rotation.y = yaw;
+        this.group.add(top);
+      }
+      for (let i = 2; i < n - 2; i += 3) {
+        const p = pts[i];
+        const lamp = new THREE.Mesh(boxGeo, lampMat);
+        lamp.position.set(p.x, t.y + R * 0.78, p.z);
+        lamp.scale.set(1.8, 0.18, 0.5);
+        this.group.add(lamp);
+      }
+      // two interior point lights so the tunnel is lit
+      for (const f of [0.3, 0.7]) {
+        const p = pts[Math.floor((n - 1) * f)];
+        const pl = new THREE.PointLight(0xffe6b0, 25, 90, 1.6);
+        pl.position.set(p.x, t.y + 7, p.z);
+        this.group.add(pl);
+      }
+    }
+
+    // ---- bridges ----
+    for (const b of BRIDGES) {
+      const pts = b.pts;
+      const n = pts.length;
+      for (let i = 0; i < n - 1; i++) {
+        const p = pts[i];
+        const q = pts[i + 1];
+        const dx = q.x - p.x;
+        const dz = q.z - p.z;
+        const len = Math.hypot(dx, dz) || 1;
+        const yaw = Math.atan2(dx, dz);
+        const nx = dz / len;
+        const nz = -dx / len;
+        for (const side of [-1, 1]) {
+          const rail = new THREE.Mesh(boxGeo, concrete);
+          rail.position.set((p.x + q.x) / 2 + nx * side * (b.hw - 0.5), b.y + 0.75, (p.z + q.z) / 2 + nz * side * (b.hw - 0.5));
+          rail.scale.set(0.35, 1.1, len + 0.4);
+          rail.rotation.y = yaw;
+          rail.castShadow = true;
+          this.group.add(rail);
+        }
+        const girder = new THREE.Mesh(boxGeo, steel);
+        girder.position.set((p.x + q.x) / 2, b.y - 0.75, (p.z + q.z) / 2);
+        girder.scale.set(b.hw * 2, 1.2, len + 0.4);
+        girder.rotation.y = yaw;
+        this.group.add(girder);
+      }
+      for (let i = 2; i < n - 2; i += 3) {
+        const p = pts[i];
+        const ground = heightAt(p.x, p.z);
+        const h = Math.max(2, b.y - 1.2 - ground);
+        const pillar = new THREE.Mesh(boxGeo, concrete);
+        pillar.position.set(p.x, ground + h / 2, p.z);
+        pillar.scale.set(3.2, h, 3.2);
+        pillar.castShadow = true;
+        this.group.add(pillar);
+      }
+    }
+  }
+
+  // ---------------- landmarks: ports, airport, dealerships, rest stops, villages ----------------
+  _buildLandmarks() {
+    const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+    const concrete = new THREE.MeshStandardMaterial({ color: 0x8f959c, roughness: 0.9 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x6f7780, roughness: 0.55, metalness: 0.6 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x7fb4c8, roughness: 0.1, metalness: 0.7 });
+    const containerCols = [0xc0392b, 0x2e6da4, 0x2f7d4f, 0xd4a017, 0x8e44ad, 0x6b7b8c];
+    const containerMats = containerCols.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 }));
+
+    for (const c of CITIES) {
+      const h0 = heightAt(c.x, c.z);
+      // ---- port ----
+      if (c.facilities.includes('port')) {
+        const px = c.x + c.size / 2 + 260;
+        const pz = c.z - 150;
+        const py = heightAt(px, pz);
+        const yard = new THREE.Mesh(new THREE.PlaneGeometry(420, 300), new THREE.MeshStandardMaterial({ color: 0x6b6f74, roughness: 0.95 }));
+        yard.rotation.x = -Math.PI / 2;
+        yard.position.set(px, py + 0.06, pz);
+        this.group.add(yard);
+        for (let i = 0; i < 26; i++) {
+          const row = i % 5;
+          const col = Math.floor(i / 5);
+          const m = new THREE.Mesh(boxGeo, containerMats[i % containerMats.length]);
+          const stack = (i % 3);
+          m.position.set(px - 150 + col * 26, py + 1.4 + stack * 2.7, pz - 110 + row * 14);
+          m.scale.set(12, 2.6, 2.5);
+          m.castShadow = true;
+          this.group.add(m);
+        }
+        // gantry crane
+        for (const sx of [-10, 10]) for (const sz of [-14, 14]) {
+          const leg = new THREE.Mesh(boxGeo, steel);
+          leg.position.set(px + 90 + sx, py + 13, pz + 40 + sz);
+          leg.scale.set(1.2, 26, 1.2);
+          this.group.add(leg);
+        }
+        for (const sz of [-14, 14]) {
+          const beam = new THREE.Mesh(boxGeo, steel);
+          beam.position.set(px + 90, py + 26, pz + 40 + sz);
+          beam.scale.set(28, 1.4, 1.4);
+          this.group.add(beam);
+        }
+        const trolley = new THREE.Mesh(boxGeo, steel);
+        trolley.position.set(px + 90, py + 22, pz + 40);
+        trolley.scale.set(6, 2, 6);
+        this.group.add(trolley);
+        const sign = makeLabel(c.name + ' PORT', 'Container terminal');
+        sign.position.set(px, py + 42, pz);
+        this.group.add(sign);
+      }
+      // ---- airport ----
+      if (c.facilities.includes('airport')) {
+        const ax = c.x + c.size / 2 + 760;
+        const az = c.z + 420;
+        const ay = heightAt(ax, az);
+        const runway = new THREE.Mesh(new THREE.PlaneGeometry(1800, 46), new THREE.MeshStandardMaterial({ color: 0x2b2d30, roughness: 0.9 }));
+        runway.rotation.x = -Math.PI / 2;
+        runway.position.set(ax, ay + 0.08, az);
+        this.group.add(runway);
+        for (let i = -8; i <= 8; i++) {
+          const dash = new THREE.Mesh(boxGeo, new THREE.MeshStandardMaterial({ color: 0xffffff }));
+          dash.position.set(ax + i * 95, ay + 0.14, az);
+          dash.scale.set(40, 0.05, 1.6);
+          this.group.add(dash);
+        }
+        const tower = new THREE.Mesh(new THREE.CylinderGeometry(4, 5, 32, 12), concrete);
+        tower.position.set(ax - 600, ay + 16, az + 90);
+        this.group.add(tower);
+        const cab = new THREE.Mesh(new THREE.CylinderGeometry(7, 7, 5, 12), glassMat);
+        cab.position.set(ax - 600, ay + 34, az + 90);
+        this.group.add(cab);
+        const terminal = new THREE.Mesh(boxGeo, concrete);
+        terminal.position.set(ax - 560, ay + 8, az + 190);
+        terminal.scale.set(160, 16, 50);
+        this.group.add(terminal);
+        const sign = makeLabel(c.name + ' AIRPORT', 'Runway 09/27');
+        sign.position.set(ax - 560, ay + 34, az + 190);
+        this.group.add(sign);
+      }
+      // ---- dealership ----
+      if (c.facilities.includes('dealer')) {
+        const dx = c.x + c.size / 2 + 150;
+        const dz = c.z + c.size / 2 - 120;
+        const dy = heightAt(dx, dz);
+        const showroom = new THREE.Mesh(boxGeo, new THREE.MeshStandardMaterial({ color: 0xd8dde3, roughness: 0.5, metalness: 0.3 }));
+        showroom.position.set(dx, dy + 6, dz);
+        showroom.scale.set(60, 12, 34);
+        this.group.add(showroom);
+        const front = new THREE.Mesh(boxGeo, glassMat);
+        front.position.set(dx, dy + 7, dz + 17.4);
+        front.scale.set(50, 7, 0.4);
+        this.group.add(front);
+        const sign = makeLabel(c.name + ' TRUCK CENTRE', 'Dealership');
+        sign.position.set(dx, dy + 22, dz);
+        this.group.add(sign);
+        this.buildings.push({ x: dx, z: dz, hw: 30, hd: 17, h: 12 });
+      }
+      // ---- rest stop ----
+      if (c.facilities.includes('rest')) {
+        const rx = c.x - c.size / 2 - 150;
+        const rz = c.z - c.size / 2 - 60;
+        const ry = heightAt(rx, rz);
+        const lot = new THREE.Mesh(new THREE.PlaneGeometry(90, 60), new THREE.MeshStandardMaterial({ color: 0x5d6167, roughness: 0.95 }));
+        lot.rotation.x = -Math.PI / 2;
+        lot.position.set(rx, ry + 0.06, rz);
+        this.group.add(lot);
+        const kiosk = new THREE.Mesh(boxGeo, new THREE.MeshStandardMaterial({ color: 0xe8e2d4, roughness: 0.8 }));
+        kiosk.position.set(rx - 30, ry + 2.5, rz - 18);
+        kiosk.scale.set(16, 5, 10);
+        this.group.add(kiosk);
+        const sign = makeLabel('REST AREA', 'Parking · 24h');
+        sign.position.set(rx, ry + 12, rz);
+        this.group.add(sign);
+      }
+      // ---- village / town houses ----
+      if (c.tier === 'Village' || c.tier === 'Town' || c.tier === 'Mountain Town') {
+        const houseCols = [0xd9c7a3, 0xc2a27a, 0xe0d6c2, 0xb98b6a, 0xcfd4d9];
+        const roofCols = [0x7a3b2e, 0x5b4a3f, 0x8a5a3c];
+        const count = c.tier === 'Village' ? 14 : 10;
+        for (let i = 0; i < count; i++) {
+          const ang = (i / count) * Math.PI * 2 + this.rand();
+          const rad = c.size / 2 + 70 + this.rand() * 180;
+          const hx = c.x + Math.cos(ang) * rad;
+          const hz = c.z + Math.sin(ang) * rad;
+          if (this.nearestEdge(hx, hz, 30)) continue;
+          const hy = heightAt(hx, hz);
+          const w = 7 + this.rand() * 4;
+          const h = 4 + this.rand() * 2;
+          const d = 7 + this.rand() * 4;
+          const body = new THREE.Mesh(boxGeo, new THREE.MeshStandardMaterial({ color: houseCols[i % houseCols.length], roughness: 0.9 }));
+          body.position.set(hx, hy + h / 2, hz);
+          body.scale.set(w, h, d);
+          this.group.add(body);
+          const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.78, 3.2, 4), new THREE.MeshStandardMaterial({ color: roofCols[i % roofCols.length], roughness: 0.9 }));
+          roof.position.set(hx, hy + h + 1.6, hz);
+          roof.rotation.y = Math.PI / 4;
+          this.group.add(roof);
+        }
+      }
+    }
+
+    // ---- highway rest stops (lay-bys) ----
+    let restCount = 0;
+    for (const e of this.edges) {
+      if (e.kind !== 'highway' || e.len < 2500) continue;
+      if (restCount >= 6) break;
+      if (restCount % 1 === 0 && restCount < 6) {
+        const s = e.len * (0.28 + 0.08 * (restCount % 3));
+        const p = this.edgePoint(e, s);
+        const nx = -p.tz;
+        const nz = p.tx;
+        const x = p.x + nx * (e.width / 2 + 30);
+        const z = p.z + nz * (e.width / 2 + 30);
+        if (this._inCity(x, z, 60)) continue;
+        const y = heightAt(x, z);
+        const lot = new THREE.Mesh(new THREE.PlaneGeometry(46, 30), new THREE.MeshStandardMaterial({ color: 0x5d6167, roughness: 0.95 }));
+        lot.rotation.x = -Math.PI / 2;
+        lot.rotation.z = Math.atan2(p.tx, p.tz);
+        lot.position.set(x, y + 0.07, z);
+        this.group.add(lot);
+        const kiosk = new THREE.Mesh(boxGeo, new THREE.MeshStandardMaterial({ color: 0xe8e2d4, roughness: 0.8 }));
+        kiosk.position.set(x + nx * 12, y + 2.2, z + nz * 12);
+        kiosk.scale.set(10, 4.4, 6);
+        kiosk.rotation.y = Math.atan2(p.tx, p.tz);
+        this.group.add(kiosk);
+        restCount++;
+      }
+    }
+    this.restStops = restCount;
   }
 
   _buildMountains() {

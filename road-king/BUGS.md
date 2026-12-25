@@ -19,11 +19,23 @@ Log of bugs found and fixed during development, plus open issues.
 | 11 | ~2000 draw calls (slow on integrated GPUs) | Every building, road edge, sign and traffic part was its own mesh | Buildings/signs instanced, roads merged into 2 meshes, vehicles merged into one vertex-coloured mesh → 130–200 draw calls |
 | 12 | Truck upgrades had no effect | Not wired | Still open (see below) |
 
+## Fixed in 2.0.0
+| # | Symptom | Fix |
+|---|---|---|
+| 13 | Truck upgrades had no effect on physics | `applyUpgrades()` now scales power, grip, shift speed and drive share |
+| 14 | Simulation depended on frame rate | Fixed 60 Hz accumulator loop in `main.js` |
+| 15 | Manual gearbox had no clutch | Clutch now required to shift; grinding damages the engine |
+| 16 | Brakes never faded, no ABS | Brake temperature model + brake force clamp to traction limit |
+| 17 | Traffic never changed lanes | Lane offset interpolation + random lane changes on multi-lane roads |
+| 18 | No sky, no reflections | Shader sky dome, clouds, stars, PMREM environment map |
+| 19 | Tunnel/bridge needed terrain support | Terrain hill/valley modifiers + `groundHeight()` used by road, truck, camera, traffic |
+| 20 | Indicator tick sound existed but was never called | Wired to the indicator blink |
+
 ## Open issues / known limitations
 
 | # | Issue | Severity | Notes |
 |---|---|---|---|
-| 1 | Truck upgrades (engine/gearbox/tyres/chassis) are bought and stored but do not change physics yet | Medium | Apply multipliers when building the `TruckPhysics` spec in `_spawnPlayerTruck` |
+| 1 | ~~Truck upgrades not wired~~ | Fixed in 2.0 | `TruckPhysics.applyUpgrades` |
 | 2 | Traffic vehicles do not use turn signals and may overlap at intersections | Low | Gap check only considers vehicles on the same edge and direction |
 | 3 | Speed-limit sign texture always shows "100" | Low | The HUD limit is correct per road class; the sign texture is static |
 | 4 | Traffic vehicles are not simulated far from the player (they run everywhere) | Low | Perf only matters on very large counts |

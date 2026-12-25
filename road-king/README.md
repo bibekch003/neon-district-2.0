@@ -10,7 +10,7 @@ No copyrighted assets, no external downloads, no server required.
 > binary cannot be compiled or packaged here. This build implements the *game* — the
 > same systems, data and design — in a form that runs and can be tested today. The
 > matching Unreal Engine 5 C++ project scaffold is delivered alongside it
-> (`./ue5/`) and is documented in its own README.
+> (`../RoadKingUE/`) and is documented in its own README.
 
 ---
 
@@ -36,6 +36,8 @@ Use *Settings → Graphics preset → Low* on weak laptops.
 ---
 
 ## 2. Controls
+
+**New in 2.0:** Z = left indicator · X = right indicator · V = hazard lights · B = retarder (hold) · Shift = clutch (manual gearbox). Mirrors, wipers and brake lights work automatically.
 
 | Action | Keyboard | Gamepad |
 |---|---|---|
@@ -64,6 +66,10 @@ Settings → *Mouse steering* lets you steer with the mouse position.
 ### World — region of Aurelia (~30 km × 30 km)
 * 7 settlements: Veltora (metropolis), Nordhaven (city + port/airport), Port Corvane
   (port city), Aldenbrook (town), Steinbach (mountain town), Marlow and Fennwick (villages).
+* 2.0 additions: a tunnel through a mountain on the Steinbach–Veltora highway, a bridge
+  across a valley on the Aldenbrook–Port Corvane highway, ports with container yards and
+  gantry cranes, an airport with runway and tower, dealership showrooms, rest stops
+  (city and highway), village houses.
 * 10 highway/country links plus a 4×4 street grid inside each city: multi-lane
   highways, country roads, intersections, city streets, painted lane markings,
   speed-limit signs, street lighting.
@@ -71,7 +77,7 @@ Settings → *Mouse steering* lets you steer with the mouse position.
   logistics depots with loading bays, fuel stations, roadside street lights.
 * Procedural road graph used for routing (Dijkstra) and for traffic.
 
-### Trucks — 5 original models
+### Trucks — 5 original models (2.0: detailed bodies, live mirrors, indicators, wipers, cockpit)
 | Model | Class | Power | Gearbox | Price |
 |---|---|---|---|---|
 | Meridian City 3 Regional | 4x2 regional | 290 hp | 8-speed | €79 000 |
@@ -90,20 +96,23 @@ headlights, brake and tail lights, mirrors, exhaust stacks.
 low-loader) and 10 cargo categories with rate, fragility, refrigeration and heavy
 flags. Trailers are articulated (jackknife physics), add mass and change braking.
 
-### Driving physics (custom heavy-vehicle model)
+### Driving physics (custom heavy-vehicle model, fixed 60 Hz timestep)
 Torque curve + gear ratios + final drive + wheel radius, traction limit from tyre
 grip and axle load, aero drag, rolling resistance, road gradient from the terrain
 height field, air-pressure-limited brakes, ABS-style clamping, retarder, engine
 brake, weight transfer (pitch/roll/bob), speed-sensitive steering, trailer
 articulation, surface-dependent grip (dry / wet / snow), fuel burn, cargo damage
-from harsh braking.
+from harsh braking. 2.0 adds: clutch simulation for the manual gearbox, brake fade,
+ABS clamp, wheel-slip detection, trailer-induced understeer, self-centring steering,
+and truck upgrades (engine / gearbox / tyres / chassis) that actually change the
+physics.
 
 ### AI traffic
 90 vehicles (cars, vans, buses, trucks, motorcycles) driving the road graph: lane
 offsets, speed limits per road class, safe-distance car following, traffic lights at
 city intersections, braking for the player, density slider.
 
-### Weather and time
+### Weather and time (2.0: shader sky dome, clouds, stars, PMREM reflections)
 Clear / cloudy / overcast / rain / heavy rain / fog / thunderstorm (lightning) / snow.
 Dynamic day-night cycle with sun position, sunrise/sunset colour, night lighting.
 Rain and snow particles, windshield droplet overlay, wetness that lowers grip,
@@ -165,7 +174,11 @@ npx esbuild src/main.js --bundle --format=iife --outfile=game.js
 
 ---
 
-## 5. Known limitations
+## 5. Changelog
+
+See `CHANGELOG.md` for the full 2.0.0 list.
+
+## 6. Known limitations
 
 See `DEVELOPMENT_STATUS.md` and `MISSING_ASSETS.md` for the full, honest list.
 The headline items: no multiplayer, no native Windows executable (browser build

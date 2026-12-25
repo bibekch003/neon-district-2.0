@@ -136,7 +136,7 @@ export class UI {
         const rec = s.trucks[idx];
         if (s.money < 600) { this.toast('Paint job costs €600'); break; }
         s.money -= 600;
-        rec.paint = PAINTS[Math.floor(Math.random() * PAINTS.length)];
+        rec.paint = el.dataset.color !== undefined ? Number(el.dataset.color) : PAINTS[Math.floor(Math.random() * PAINTS.length)];
         if (idx === s.currentTruck) g._spawnPlayerTruck();
         this._renderGarage();
         this.toast('New paint applied');
@@ -223,7 +223,9 @@ export class UI {
         <button class="btn small ghost" data-action="mode" data-mode="convoy">Convoy Mode</button>
         <button class="btn small ghost" data-action="mode" data-mode="school">Driving School</button>
       </div>
-      <div style="margin-top:16px;color:#5b6b80">${hasSave ? 'Save file detected.' : 'No save yet.'}</div>
+      <div style="margin-top:14px"><b>NEW IN 2.0</b></div>
+      <div style="font-size:12px;line-height:1.5">Bridges &amp; tunnels · ports, airport, dealerships, rest stops · detailed trucks with working mirrors, indicators (Z/X), wipers, brake lights · fixed-timestep physics with clutch, brake fade, ABS and wheel slip · lane-changing traffic · sky dome, clouds, stars and reflections · richer engine audio</div>
+      <div style="margin-top:12px;color:#5b6b80">${hasSave ? 'Save file detected.' : 'No save yet.'}</div>
     `;
   }
 
@@ -596,6 +598,7 @@ export class UI {
             <button class="btn small ghost" data-action="repair-truck" data-idx="${i}">Repair (${formatMoney(g.career.repairCost(t))})</button>
             <button class="btn small ghost" data-action="refuel-truck" data-idx="${i}">Refuel</button>
             <button class="btn small ghost" data-action="paint-truck" data-idx="${i}">Repaint (€600)</button>
+            ${PAINTS.map((p) => `<button class="btn small ghost" title="Paint #${p.toString(16)}" data-action="paint-truck" data-idx="${i}" data-color="${p}" style="width:22px;height:22px;padding:0;background:#${p.toString(16).padStart(6, '0')}"></button>`).join('')}
             <button class="btn small ghost" data-action="upgrade-truck" data-idx="${i}" data-kind="engine">Engine + (€14k)</button>
             <button class="btn small ghost" data-action="upgrade-truck" data-idx="${i}" data-kind="transmission">Gearbox + (€11k)</button>
             <button class="btn small ghost" data-action="upgrade-truck" data-idx="${i}" data-kind="tires">Tyres + (€6.5k)</button>
@@ -672,6 +675,12 @@ export class UI {
       <div class="settings-row"><span>Traffic density</span>
         <input type="range" id="set-traffic" min="0" max="100" value="${Math.round(st.trafficDensity * 100)}" />
       </div>
+      <div class="settings-row"><span>Transmission</span>
+        <select id="set-trans">
+          <option value="auto" ${st.transmission !== 'manual' ? 'selected' : ''}>Automatic</option>
+          <option value="manual" ${st.transmission === 'manual' ? 'selected' : ''}>Manual (R / Q to shift, hold Shift = clutch)</option>
+        </select>
+      </div>
       <div class="settings-row"><span>Camera</span>
         <select id="set-cam">
           ${['chase', 'cockpit', 'cinematic', 'passenger'].map((c) => `<option ${st.camera === c ? 'selected' : ''}>${c}</option>`).join('')}
@@ -705,6 +714,11 @@ export class UI {
     bind('set-traffic', 'input', (e) => {
       st.trafficDensity = Number(e.target.value) / 100;
       g.traffic.setDensity(st.trafficDensity * (GRAPHICS_PRESETS[st.graphics]?.traffic ?? 1));
+    });
+    bind('set-trans', 'change', (e) => {
+      st.transmission = e.target.value;
+      if (g.physics) g.physics.transmission = st.transmission;
+      this.toast('Transmission: ' + st.transmission.toUpperCase());
     });
     bind('set-cam', 'change', (e) => {
       st.camera = e.target.value;

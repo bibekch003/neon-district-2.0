@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { heightAt } from './world.js';
+import { groundHeight } from './world.js';
 
 const KINDS = [
   { id: 'car', w: 1.9, l: 4.4, h: 1.45, speed: 1.0, weight: 0.55, colors: [0xc23b3b, 0x2f5fa8, 0xe0e2e5, 0x2b2d31, 0x3f7f4f, 0xd0a020] },
@@ -117,6 +117,8 @@ export class TrafficSystem {
         speed: 0,
         target: e.limit / 3.6 * kind.speed * (0.85 + Math.random() * 0.2),
         laneOffset: e.width * 0.22 * dir,
+        laneTarget: e.width * 0.22 * dir,
+        laneChange: 0,
         yaw: 0,
         stuck: 0,
       };
@@ -149,13 +151,31 @@ export class TrafficSystem {
     v.dir = e.a === nodeId ? 1 : -1;
     v.s = v.dir > 0 ? 0 : e.len;
     v.laneOffset = e.width * 0.22 * v.dir;
+    v.laneTarget = v.laneOffset;
+    v.laneChange = 0;
     v.target = e.limit / 3.6 * v.kind.speed * (0.85 + Math.random() * 0.2);
   }
 
   update(dt, player) {
     const w = this.world;
+    const speedFactor = this.speedFactor ?? 1;
     for (const v of this.vehicles) {
       if (v.active === false) continue;
+
+      // far-away vehicles: cheap update only (LOD)
+      const pdx = player ? player.x - v.mesh.position.x : 0;
+      const pdz = player ? player.z - v.mesh.position.z : 0;
+      const nearPlayer = player ? pdx * pdx + pdz * pdz < 900 * 900 : true;
+
+      // lane change on multi-lane roads
+      if (v.laneChange > 0) {
+        v.laneChange -= dt;
+        v.laneOffset += (v.laneTarget - v.laneOffset) * Math.min(1, dt * 1.2);
+      } else if (nearPlayer && v.edge.lanes >= 4 && Math.random() < dt * 0.02) {
+        v.laneChange = 3;
+        const base = v.edge.width * 0.22 * v.dir;
+        v.laneTarget = Math.random() < 0.5 ? base : -base;
+      }
       // traffic light check at end of edge
       const remaining = v.dir > 0 ? v.edge.len - v.s : v.s;
       const endNodeId = v.dir > 0 ? v.edge.b : v.edge.a;
@@ -169,13 +189,15 @@ export class TrafficSystem {
         }
         if (tl.phase === 0 && remaining < 22 && remaining > 1) stopForLight = true;
       }
-      // gap to vehicle ahead on same edge & dir
+      // gap to vehicle ahead on same edge & dir (skipped for distant vehicles)
       let gap = 999;
-      for (const o of this.vehicles) {
-        if (o === v || o.active === false) continue;
-        if (o.edge === v.edge && o.dir === v.dir) {
-          const d = (o.s - v.s) * v.dir;
-          if (d > 0 && d < gap) gap = d;
+      if (nearPlayer) {
+        for (const o of this.vehicles) {
+          if (o === v || o.active === false) continue;
+          if (o.edge === v.edge && o.dir === v.dir) {
+            const d = (o.s - v.s) * v.dir;
+            if (d > 0 && d < gap) gap = d;
+          }
         }
       }
       // player proximity ahead
@@ -191,7 +213,7 @@ export class TrafficSystem {
         }
       }
       const safeGap = 8 + v.speed * 1.5;
-      let target = v.target;
+      let target = v.target * speedFactor;
       if (stopForLight && remaining < 22) target = Math.max(0, (remaining - 4) * 0.45);
       if (gap < safeGap) target = Math.min(target, Math.max(0, (gap - 5) * 0.7));
       v.speed += (target - v.speed) * Math.min(1, dt * 1.6);
@@ -211,7 +233,7 @@ export class TrafficSystem {
         const oz = tx * Math.sign(v.laneOffset) * Math.abs(v.laneOffset);
         const px = p.x + ox;
         const pz = p.z + oz;
-        v.mesh.position.set(px, heightAt(px, pz) + 0.05, pz);
+        v.mesh.position.set(px, groundHeight(px, pz) + 0.05, pz);
         v.yaw = Math.atan2(tx, tz);
         v.mesh.rotation.y = v.yaw;
       }

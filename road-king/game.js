@@ -16893,7 +16893,7 @@ void main() {
       let _clippingEnabled = false;
       let _localClippingEnabled = false;
       const _currentProjectionMatrix = new Matrix4();
-      const _projScreenMatrix = new Matrix4();
+      const _projScreenMatrix2 = new Matrix4();
       const _vector3 = new Vector3();
       const _vector4 = new Vector4();
       const _emptyScene = { background: null, fog: null, environment: null, overrideMaterial: null, isScene: true };
@@ -17401,8 +17401,8 @@ void main() {
         currentRenderState = renderStates.get(scene, renderStateStack.length);
         currentRenderState.init(camera);
         renderStateStack.push(currentRenderState);
-        _projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-        _frustum.setFromProjectionMatrix(_projScreenMatrix);
+        _projScreenMatrix2.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        _frustum.setFromProjectionMatrix(_projScreenMatrix2);
         _localClippingEnabled = this.localClippingEnabled;
         _clippingEnabled = clipping.init(this.clippingPlanes, _localClippingEnabled);
         currentRenderList = renderLists.get(scene, renderListStack.length);
@@ -17488,7 +17488,7 @@ void main() {
           } else if (object.isSprite) {
             if (!object.frustumCulled || _frustum.intersectsSprite(object)) {
               if (sortObjects) {
-                _vector4.setFromMatrixPosition(object.matrixWorld).applyMatrix4(_projScreenMatrix);
+                _vector4.setFromMatrixPosition(object.matrixWorld).applyMatrix4(_projScreenMatrix2);
               }
               const geometry = objects.update(object);
               const material = object.material;
@@ -17508,7 +17508,7 @@ void main() {
                   if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
                   _vector4.copy(geometry.boundingSphere.center);
                 }
-                _vector4.applyMatrix4(object.matrixWorld).applyMatrix4(_projScreenMatrix);
+                _vector4.applyMatrix4(object.matrixWorld).applyMatrix4(_projScreenMatrix2);
               }
               if (Array.isArray(material)) {
                 const groups = geometry.groups;
@@ -20356,6 +20356,104 @@ void main() {
       return this;
     }
   };
+  var _projScreenMatrix = /* @__PURE__ */ new Matrix4();
+  var _lightPositionWorld = /* @__PURE__ */ new Vector3();
+  var _lookTarget = /* @__PURE__ */ new Vector3();
+  var PointLightShadow = class extends LightShadow {
+    constructor() {
+      super(new PerspectiveCamera(90, 1, 0.5, 500));
+      this.isPointLightShadow = true;
+      this._frameExtents = new Vector2(4, 2);
+      this._viewportCount = 6;
+      this._viewports = [
+        // These viewports map a cube-map onto a 2D texture with the
+        // following orientation:
+        //
+        //  xzXZ
+        //   y Y
+        //
+        // X - Positive x direction
+        // x - Negative x direction
+        // Y - Positive y direction
+        // y - Negative y direction
+        // Z - Positive z direction
+        // z - Negative z direction
+        // positive X
+        new Vector4(2, 1, 1, 1),
+        // negative X
+        new Vector4(0, 1, 1, 1),
+        // positive Z
+        new Vector4(3, 1, 1, 1),
+        // negative Z
+        new Vector4(1, 1, 1, 1),
+        // positive Y
+        new Vector4(3, 0, 1, 1),
+        // negative Y
+        new Vector4(1, 0, 1, 1)
+      ];
+      this._cubeDirections = [
+        new Vector3(1, 0, 0),
+        new Vector3(-1, 0, 0),
+        new Vector3(0, 0, 1),
+        new Vector3(0, 0, -1),
+        new Vector3(0, 1, 0),
+        new Vector3(0, -1, 0)
+      ];
+      this._cubeUps = [
+        new Vector3(0, 1, 0),
+        new Vector3(0, 1, 0),
+        new Vector3(0, 1, 0),
+        new Vector3(0, 1, 0),
+        new Vector3(0, 0, 1),
+        new Vector3(0, 0, -1)
+      ];
+    }
+    updateMatrices(light, viewportIndex = 0) {
+      const camera = this.camera;
+      const shadowMatrix = this.matrix;
+      const far = light.distance || camera.far;
+      if (far !== camera.far) {
+        camera.far = far;
+        camera.updateProjectionMatrix();
+      }
+      _lightPositionWorld.setFromMatrixPosition(light.matrixWorld);
+      camera.position.copy(_lightPositionWorld);
+      _lookTarget.copy(camera.position);
+      _lookTarget.add(this._cubeDirections[viewportIndex]);
+      camera.up.copy(this._cubeUps[viewportIndex]);
+      camera.lookAt(_lookTarget);
+      camera.updateMatrixWorld();
+      shadowMatrix.makeTranslation(-_lightPositionWorld.x, -_lightPositionWorld.y, -_lightPositionWorld.z);
+      _projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      this._frustum.setFromProjectionMatrix(_projScreenMatrix);
+    }
+  };
+  var PointLight = class extends Light {
+    constructor(color, intensity, distance = 0, decay = 2) {
+      super(color, intensity);
+      this.isPointLight = true;
+      this.type = "PointLight";
+      this.distance = distance;
+      this.decay = decay;
+      this.shadow = new PointLightShadow();
+    }
+    get power() {
+      return this.intensity * 4 * Math.PI;
+    }
+    set power(power) {
+      this.intensity = power / (4 * Math.PI);
+    }
+    dispose() {
+      this.shadow.dispose();
+    }
+    copy(source, recursive) {
+      super.copy(source, recursive);
+      this.distance = source.distance;
+      this.decay = source.decay;
+      this.shadow = source.shadow.clone();
+      return this;
+    }
+  };
   var DirectionalLightShadow = class extends LightShadow {
     constructor() {
       super(new OrthographicCamera(-5, 5, 5, -5, 0.5, 500));
@@ -20818,7 +20916,7 @@ void main() {
   var GAME = {
     title: "ROAD KING",
     subtitle: "Ultimate Truck Simulator",
-    version: "0.9.0-web",
+    version: "2.0.0-web",
     saveKey: "roadking_save_v1",
     worldSize: 3e4
     // metres, centred on origin
@@ -21030,8 +21128,48 @@ void main() {
   };
 
   // src/world.js
+  var TERRAIN_MODS = [];
   function heightAt(x, z) {
-    return 26 + 15 * Math.sin(x * 28e-5) * Math.cos(z * 31e-5) + 7 * Math.sin((x + z) * 55e-5) + 2.2 * Math.sin(x * 13e-4 + z * 9e-4);
+    let h = 26 + 15 * Math.sin(x * 28e-5) * Math.cos(z * 31e-5) + 7 * Math.sin((x + z) * 55e-5) + 2.2 * Math.sin(x * 13e-4 + z * 9e-4);
+    for (const m of TERRAIN_MODS) {
+      const dx = x - m.x;
+      const dz = z - m.z;
+      h += m.amp * Math.exp(-(dx * dx + dz * dz) / (2 * m.sigma * m.sigma));
+    }
+    return h;
+  }
+  var BRIDGES = [];
+  var TUNNELS = [];
+  function segDist(px, pz, ax, az, bx, bz) {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const len2 = dx * dx + dz * dz || 1;
+    let t = ((px - ax) * dx + (pz - az) * dz) / len2;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+  }
+  function polyDist(x, z, pts) {
+    let best = Infinity;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const d = segDist(x, z, pts[i].x, pts[i].z, pts[i + 1].x, pts[i + 1].z);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+  function groundHeight(x, z) {
+    let h = heightAt(x, z);
+    for (const b of BRIDGES) {
+      const d = polyDist(x, z, b.pts);
+      if (d < b.hw + 80) {
+        const t = Math.min(1, Math.max(0, (d - b.hw) / 80));
+        const blended = b.y * (1 - t) + h * t;
+        if (blended > h) h = blended;
+      }
+    }
+    for (const t of TUNNELS) {
+      if (polyDist(x, z, t.pts) < t.hw) h = t.y;
+    }
+    return h;
   }
   function rng(seed) {
     let s = seed >>> 0;
@@ -21070,6 +21208,23 @@ void main() {
     t.anisotropy = 4;
     return t;
   }
+  function makeGrassTexture() {
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 256;
+    const g = c.getContext("2d");
+    g.fillStyle = "#7a8a5e";
+    g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 6e3; i++) {
+      const v = 90 + Math.floor(Math.random() * 70);
+      g.fillStyle = `rgba(${v * 0.72},${v},${v * 0.6},0.35)`;
+      g.fillRect(Math.random() * 256, Math.random() * 256, 2, 3);
+    }
+    const t = new CanvasTexture(c);
+    t.wrapS = RepeatWrapping;
+    t.wrapT = RepeatWrapping;
+    return t;
+  }
   var World = class {
     constructor(scene) {
       this.scene = scene;
@@ -21087,6 +21242,8 @@ void main() {
       this._buildCities();
       this._buildScenery();
       this._buildProps();
+      this._buildStructures();
+      this._buildLandmarks();
       this._buildMountains();
       this._buildRouteHelpers();
     }
@@ -21171,6 +21328,43 @@ void main() {
         c.gridIds = ids;
         c.gridN = n;
       }
+      this._planStructures();
+    }
+    _edgeBetween(a, b) {
+      return this.edges.find((e) => e.a === a && e.b === b || e.a === b && e.b === a);
+    }
+    _sampleEdgeRange(edge, s0, s1, step = 15) {
+      const pts = [];
+      const n = Math.max(2, Math.ceil(Math.abs(s1 - s0) / step));
+      for (let i = 0; i <= n; i++) {
+        const p = this.edgePoint(edge, s0 + (s1 - s0) * i / n);
+        pts.push({ x: p.x, z: p.z });
+      }
+      return pts;
+    }
+    _planStructures() {
+      const tunEdge = this._edgeBetween("steinbach", "veltora");
+      if (tunEdge) {
+        const s0 = tunEdge.len * 0.5;
+        const mid = this.edgePoint(tunEdge, s0);
+        TERRAIN_MODS.push({ x: mid.x, z: mid.z, amp: 44, sigma: 60 });
+        const portalA = this.edgePoint(tunEdge, s0 - 95);
+        const portalB = this.edgePoint(tunEdge, s0 + 95);
+        const y = Math.max(heightAt(portalA.x, portalA.z), heightAt(portalB.x, portalB.z));
+        const pts = this._sampleEdgeRange(tunEdge, s0 - 95, s0 + 95);
+        TUNNELS.push({ pts, y, hw: 11.5, edge: tunEdge, s0: s0 - 95, s1: s0 + 95 });
+      }
+      const brEdge = this._edgeBetween("aldenbrook", "corvane");
+      if (brEdge) {
+        const s0 = brEdge.len * 0.5;
+        const mid = this.edgePoint(brEdge, s0);
+        const y = heightAt(mid.x, mid.z);
+        TERRAIN_MODS.push({ x: mid.x, z: mid.z, amp: -26, sigma: 85 });
+        const pts = this._sampleEdgeRange(brEdge, s0 - 150, s0 + 150);
+        BRIDGES.push({ pts, y, hw: 10.5, edge: brEdge, s0: s0 - 150, s1: s0 + 150 });
+      }
+      this.bridges = BRIDGES;
+      this.tunnels = TUNNELS;
     }
     _edgeKind(a, b) {
       const ca = CITIES.find((c) => c.id === a);
@@ -21289,7 +21483,9 @@ void main() {
       }
       geo.setAttribute("color", new BufferAttribute(colors, 3));
       geo.computeVertexNormals();
-      const mat2 = new MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
+      const grassTex = makeGrassTexture();
+      grassTex.repeat.set(60, 60);
+      const mat2 = new MeshStandardMaterial({ vertexColors: true, map: grassTex, roughness: 0.96, metalness: 0 });
       const mesh = new Mesh(geo, mat2);
       mesh.receiveShadow = true;
       mesh.name = "terrain";
@@ -21326,8 +21522,8 @@ void main() {
           const lz = p.z + nz * half;
           const rx = p.x - nx * half;
           const rz = p.z - nz * half;
-          b.pos.push(lx, heightAt(lx, lz) + 0.08, lz);
-          b.pos.push(rx, heightAt(rx, rz) + 0.08, rz);
+          b.pos.push(lx, groundHeight(lx, lz) + 0.08, lz);
+          b.pos.push(rx, groundHeight(rx, rz) + 0.08, rz);
           b.uv.push(0, dist / (e.width * 2));
           b.uv.push(1, dist / (e.width * 2));
           if (i < pts.length - 1) {
@@ -21597,6 +21793,282 @@ void main() {
       this.group.add(g);
       this.buildings.push({ x, z, hw: 80, hd: 20, h: 14 });
     }
+    // ---------------- bridges and tunnels ----------------
+    _buildStructures() {
+      const concrete = new MeshStandardMaterial({ color: 10133670, roughness: 0.95 });
+      const darkConcrete = new MeshStandardMaterial({ color: 3159098, roughness: 0.95, side: DoubleSide });
+      const steel = new MeshStandardMaterial({ color: 9278620, roughness: 0.5, metalness: 0.7 });
+      const lampMat = new MeshStandardMaterial({ color: 16774084, emissive: 16770728, emissiveIntensity: 2.2 });
+      const boxGeo = new BoxGeometry(1, 1, 1);
+      for (const t of TUNNELS) {
+        const pts = t.pts;
+        const R = 10.2;
+        const segs = 12;
+        const pos = [];
+        const idx = [];
+        const n = pts.length;
+        for (let i = 0; i < n; i++) {
+          const a = pts[Math.max(0, i - 1)];
+          const b = pts[Math.min(n - 1, i + 1)];
+          let tx = b.x - a.x;
+          let tz = b.z - a.z;
+          const tl = Math.hypot(tx, tz) || 1;
+          tx /= tl;
+          tz /= tl;
+          const nx = -tz;
+          const nz = tx;
+          for (let k = 0; k <= segs; k++) {
+            const ang = k / segs * Math.PI;
+            const off = Math.cos(ang) * R;
+            const up = Math.sin(ang) * R * 0.82;
+            pos.push(pts[i].x + nx * off, t.y + up - 0.2, pts[i].z + nz * off);
+          }
+        }
+        for (let i = 0; i < n - 1; i++) {
+          for (let k = 0; k < segs; k++) {
+            const a = i * (segs + 1) + k;
+            const b = a + segs + 1;
+            idx.push(a, b, a + 1, a + 1, b, b + 1);
+          }
+        }
+        const geo = new BufferGeometry();
+        geo.setAttribute("position", new Float32BufferAttribute(pos, 3));
+        geo.setIndex(idx);
+        geo.computeVertexNormals();
+        const tube = new Mesh(geo, darkConcrete);
+        tube.name = "tunnel";
+        this.group.add(tube);
+        for (const end of [0, n - 1]) {
+          const p = pts[end];
+          const q = pts[end === 0 ? 1 : n - 2];
+          const yaw = Math.atan2(q.x - p.x, q.z - p.z);
+          for (const side of [-1, 1]) {
+            const m = new Mesh(boxGeo, concrete);
+            m.position.set(p.x + Math.cos(yaw) * side * (R + 0.4), t.y + 5, p.z - Math.sin(yaw) * side * (R + 0.4));
+            m.scale.set(1.6, 12, 2.4);
+            m.rotation.y = yaw;
+            this.group.add(m);
+          }
+          const top = new Mesh(boxGeo, concrete);
+          top.position.set(p.x, t.y + 11.2, p.z);
+          top.scale.set((R + 1.2) * 2, 1.4, 2.4);
+          top.rotation.y = yaw;
+          this.group.add(top);
+        }
+        for (let i = 2; i < n - 2; i += 3) {
+          const p = pts[i];
+          const lamp = new Mesh(boxGeo, lampMat);
+          lamp.position.set(p.x, t.y + R * 0.78, p.z);
+          lamp.scale.set(1.8, 0.18, 0.5);
+          this.group.add(lamp);
+        }
+        for (const f of [0.3, 0.7]) {
+          const p = pts[Math.floor((n - 1) * f)];
+          const pl = new PointLight(16770736, 25, 90, 1.6);
+          pl.position.set(p.x, t.y + 7, p.z);
+          this.group.add(pl);
+        }
+      }
+      for (const b of BRIDGES) {
+        const pts = b.pts;
+        const n = pts.length;
+        for (let i = 0; i < n - 1; i++) {
+          const p = pts[i];
+          const q = pts[i + 1];
+          const dx = q.x - p.x;
+          const dz = q.z - p.z;
+          const len = Math.hypot(dx, dz) || 1;
+          const yaw = Math.atan2(dx, dz);
+          const nx = dz / len;
+          const nz = -dx / len;
+          for (const side of [-1, 1]) {
+            const rail = new Mesh(boxGeo, concrete);
+            rail.position.set((p.x + q.x) / 2 + nx * side * (b.hw - 0.5), b.y + 0.75, (p.z + q.z) / 2 + nz * side * (b.hw - 0.5));
+            rail.scale.set(0.35, 1.1, len + 0.4);
+            rail.rotation.y = yaw;
+            rail.castShadow = true;
+            this.group.add(rail);
+          }
+          const girder = new Mesh(boxGeo, steel);
+          girder.position.set((p.x + q.x) / 2, b.y - 0.75, (p.z + q.z) / 2);
+          girder.scale.set(b.hw * 2, 1.2, len + 0.4);
+          girder.rotation.y = yaw;
+          this.group.add(girder);
+        }
+        for (let i = 2; i < n - 2; i += 3) {
+          const p = pts[i];
+          const ground = heightAt(p.x, p.z);
+          const h = Math.max(2, b.y - 1.2 - ground);
+          const pillar = new Mesh(boxGeo, concrete);
+          pillar.position.set(p.x, ground + h / 2, p.z);
+          pillar.scale.set(3.2, h, 3.2);
+          pillar.castShadow = true;
+          this.group.add(pillar);
+        }
+      }
+    }
+    // ---------------- landmarks: ports, airport, dealerships, rest stops, villages ----------------
+    _buildLandmarks() {
+      const boxGeo = new BoxGeometry(1, 1, 1);
+      const concrete = new MeshStandardMaterial({ color: 9409948, roughness: 0.9 });
+      const steel = new MeshStandardMaterial({ color: 7305088, roughness: 0.55, metalness: 0.6 });
+      const glassMat = new MeshStandardMaterial({ color: 8369352, roughness: 0.1, metalness: 0.7 });
+      const containerCols = [12597547, 3042724, 3112271, 13934615, 9323693, 7043980];
+      const containerMats = containerCols.map((c) => new MeshStandardMaterial({ color: c, roughness: 0.7 }));
+      for (const c of CITIES) {
+        const h0 = heightAt(c.x, c.z);
+        if (c.facilities.includes("port")) {
+          const px = c.x + c.size / 2 + 260;
+          const pz = c.z - 150;
+          const py = heightAt(px, pz);
+          const yard = new Mesh(new PlaneGeometry(420, 300), new MeshStandardMaterial({ color: 7040884, roughness: 0.95 }));
+          yard.rotation.x = -Math.PI / 2;
+          yard.position.set(px, py + 0.06, pz);
+          this.group.add(yard);
+          for (let i = 0; i < 26; i++) {
+            const row = i % 5;
+            const col = Math.floor(i / 5);
+            const m = new Mesh(boxGeo, containerMats[i % containerMats.length]);
+            const stack = i % 3;
+            m.position.set(px - 150 + col * 26, py + 1.4 + stack * 2.7, pz - 110 + row * 14);
+            m.scale.set(12, 2.6, 2.5);
+            m.castShadow = true;
+            this.group.add(m);
+          }
+          for (const sx of [-10, 10]) for (const sz of [-14, 14]) {
+            const leg = new Mesh(boxGeo, steel);
+            leg.position.set(px + 90 + sx, py + 13, pz + 40 + sz);
+            leg.scale.set(1.2, 26, 1.2);
+            this.group.add(leg);
+          }
+          for (const sz of [-14, 14]) {
+            const beam = new Mesh(boxGeo, steel);
+            beam.position.set(px + 90, py + 26, pz + 40 + sz);
+            beam.scale.set(28, 1.4, 1.4);
+            this.group.add(beam);
+          }
+          const trolley = new Mesh(boxGeo, steel);
+          trolley.position.set(px + 90, py + 22, pz + 40);
+          trolley.scale.set(6, 2, 6);
+          this.group.add(trolley);
+          const sign = makeLabel(c.name + " PORT", "Container terminal");
+          sign.position.set(px, py + 42, pz);
+          this.group.add(sign);
+        }
+        if (c.facilities.includes("airport")) {
+          const ax = c.x + c.size / 2 + 760;
+          const az = c.z + 420;
+          const ay = heightAt(ax, az);
+          const runway = new Mesh(new PlaneGeometry(1800, 46), new MeshStandardMaterial({ color: 2829616, roughness: 0.9 }));
+          runway.rotation.x = -Math.PI / 2;
+          runway.position.set(ax, ay + 0.08, az);
+          this.group.add(runway);
+          for (let i = -8; i <= 8; i++) {
+            const dash = new Mesh(boxGeo, new MeshStandardMaterial({ color: 16777215 }));
+            dash.position.set(ax + i * 95, ay + 0.14, az);
+            dash.scale.set(40, 0.05, 1.6);
+            this.group.add(dash);
+          }
+          const tower = new Mesh(new CylinderGeometry(4, 5, 32, 12), concrete);
+          tower.position.set(ax - 600, ay + 16, az + 90);
+          this.group.add(tower);
+          const cab = new Mesh(new CylinderGeometry(7, 7, 5, 12), glassMat);
+          cab.position.set(ax - 600, ay + 34, az + 90);
+          this.group.add(cab);
+          const terminal = new Mesh(boxGeo, concrete);
+          terminal.position.set(ax - 560, ay + 8, az + 190);
+          terminal.scale.set(160, 16, 50);
+          this.group.add(terminal);
+          const sign = makeLabel(c.name + " AIRPORT", "Runway 09/27");
+          sign.position.set(ax - 560, ay + 34, az + 190);
+          this.group.add(sign);
+        }
+        if (c.facilities.includes("dealer")) {
+          const dx = c.x + c.size / 2 + 150;
+          const dz = c.z + c.size / 2 - 120;
+          const dy = heightAt(dx, dz);
+          const showroom = new Mesh(boxGeo, new MeshStandardMaterial({ color: 14212579, roughness: 0.5, metalness: 0.3 }));
+          showroom.position.set(dx, dy + 6, dz);
+          showroom.scale.set(60, 12, 34);
+          this.group.add(showroom);
+          const front = new Mesh(boxGeo, glassMat);
+          front.position.set(dx, dy + 7, dz + 17.4);
+          front.scale.set(50, 7, 0.4);
+          this.group.add(front);
+          const sign = makeLabel(c.name + " TRUCK CENTRE", "Dealership");
+          sign.position.set(dx, dy + 22, dz);
+          this.group.add(sign);
+          this.buildings.push({ x: dx, z: dz, hw: 30, hd: 17, h: 12 });
+        }
+        if (c.facilities.includes("rest")) {
+          const rx = c.x - c.size / 2 - 150;
+          const rz = c.z - c.size / 2 - 60;
+          const ry = heightAt(rx, rz);
+          const lot = new Mesh(new PlaneGeometry(90, 60), new MeshStandardMaterial({ color: 6119783, roughness: 0.95 }));
+          lot.rotation.x = -Math.PI / 2;
+          lot.position.set(rx, ry + 0.06, rz);
+          this.group.add(lot);
+          const kiosk = new Mesh(boxGeo, new MeshStandardMaterial({ color: 15262420, roughness: 0.8 }));
+          kiosk.position.set(rx - 30, ry + 2.5, rz - 18);
+          kiosk.scale.set(16, 5, 10);
+          this.group.add(kiosk);
+          const sign = makeLabel("REST AREA", "Parking \xB7 24h");
+          sign.position.set(rx, ry + 12, rz);
+          this.group.add(sign);
+        }
+        if (c.tier === "Village" || c.tier === "Town" || c.tier === "Mountain Town") {
+          const houseCols = [14272419, 12755578, 14735042, 12159850, 13620441];
+          const roofCols = [8010542, 5982783, 9067068];
+          const count = c.tier === "Village" ? 14 : 10;
+          for (let i = 0; i < count; i++) {
+            const ang = i / count * Math.PI * 2 + this.rand();
+            const rad = c.size / 2 + 70 + this.rand() * 180;
+            const hx = c.x + Math.cos(ang) * rad;
+            const hz = c.z + Math.sin(ang) * rad;
+            if (this.nearestEdge(hx, hz, 30)) continue;
+            const hy = heightAt(hx, hz);
+            const w = 7 + this.rand() * 4;
+            const h = 4 + this.rand() * 2;
+            const d = 7 + this.rand() * 4;
+            const body = new Mesh(boxGeo, new MeshStandardMaterial({ color: houseCols[i % houseCols.length], roughness: 0.9 }));
+            body.position.set(hx, hy + h / 2, hz);
+            body.scale.set(w, h, d);
+            this.group.add(body);
+            const roof = new Mesh(new ConeGeometry(Math.max(w, d) * 0.78, 3.2, 4), new MeshStandardMaterial({ color: roofCols[i % roofCols.length], roughness: 0.9 }));
+            roof.position.set(hx, hy + h + 1.6, hz);
+            roof.rotation.y = Math.PI / 4;
+            this.group.add(roof);
+          }
+        }
+      }
+      let restCount = 0;
+      for (const e of this.edges) {
+        if (e.kind !== "highway" || e.len < 2500) continue;
+        if (restCount >= 6) break;
+        if (restCount % 1 === 0 && restCount < 6) {
+          const s = e.len * (0.28 + 0.08 * (restCount % 3));
+          const p = this.edgePoint(e, s);
+          const nx = -p.tz;
+          const nz = p.tx;
+          const x = p.x + nx * (e.width / 2 + 30);
+          const z = p.z + nz * (e.width / 2 + 30);
+          if (this._inCity(x, z, 60)) continue;
+          const y = heightAt(x, z);
+          const lot = new Mesh(new PlaneGeometry(46, 30), new MeshStandardMaterial({ color: 6119783, roughness: 0.95 }));
+          lot.rotation.x = -Math.PI / 2;
+          lot.rotation.z = Math.atan2(p.tx, p.tz);
+          lot.position.set(x, y + 0.07, z);
+          this.group.add(lot);
+          const kiosk = new Mesh(boxGeo, new MeshStandardMaterial({ color: 15262420, roughness: 0.8 }));
+          kiosk.position.set(x + nx * 12, y + 2.2, z + nz * 12);
+          kiosk.scale.set(10, 4.4, 6);
+          kiosk.rotation.y = Math.atan2(p.tx, p.tz);
+          this.group.add(kiosk);
+          restCount++;
+        }
+      }
+      this.restStops = restCount;
+    }
     _buildMountains() {
       const mat2 = new MeshStandardMaterial({ color: 7240326, roughness: 1, flatShading: true });
       const rand = rng(99);
@@ -21729,15 +22201,32 @@ void main() {
       this.jackknifed = false;
       this.engineOn = true;
       this.wheelSpin = 0;
+      this.wheelSlip = 0;
+      this.brakeTemp = 20;
+      this.grind = 0;
       this.pitch = 0;
       this.roll = 0;
       this.bob = 0;
       this.gforceLong = 0;
       this.gforceLat = 0;
       this.lastCollision = 0;
-      this.stats = { harshBrakes: 0, maxSpeed: 0, collisions: 0 };
+      this.upgrades = { engine: 0, transmission: 0, tires: 0, chassis: 0 };
+      this.stats = { harshBrakes: 0, maxSpeed: 0, collisions: 0, shifts: 0 };
       this._suspVel = 0;
       this.gearRatios = GEAR_RATIOS[spec.gears] || GEAR_RATIOS[12];
+    }
+    applyUpgrades(u) {
+      if (!u) return;
+      this.upgrades = { engine: 0, transmission: 0, tires: 0, chassis: 0, ...u };
+    }
+    get powerMul() {
+      return 1 + this.upgrades.engine * 0.12;
+    }
+    get gripMul() {
+      return 1 + this.upgrades.tires * 0.07;
+    }
+    get shiftSpeedMul() {
+      return 1 + this.upgrades.transmission * 0.35;
     }
     attachTrailer(trailerSpec, cargoSpec, cargoMass) {
       this.trailer = {
@@ -21765,27 +22254,44 @@ void main() {
       return this.gearRatios[Math.min(this.gear - 1, this.gearRatios.length - 1)];
     }
     shiftUp() {
-      if (this.gear < this.gearRatios.length && this.shiftTimer <= 0) {
+      if (this.shiftTimer > 0) return;
+      if (this.transmission === "manual" && this.clutch < 0.5) {
+        this._grind();
+        return;
+      }
+      if (this.gear < this.gearRatios.length) {
         this.gear = Math.max(1, this.gear) + 1;
-        this.shiftTimer = 0.45;
+        this.shiftTimer = 0.45 / this.shiftSpeedMul;
+        this.stats.shifts++;
       }
     }
     shiftDown() {
-      if (this.gear > 1 && this.shiftTimer <= 0) {
+      if (this.shiftTimer > 0) return;
+      if (this.transmission === "manual" && this.clutch < 0.5) {
+        this._grind();
+        return;
+      }
+      if (this.gear > 1) {
         this.gear -= 1;
-        this.shiftTimer = 0.35;
+        this.shiftTimer = 0.35 / this.shiftSpeedMul;
+        this.stats.shifts++;
       }
     }
     toggleReverse() {
       if (this.shiftTimer > 0) return;
-      if (this.gear === -1) {
-        this.gear = 1;
-      } else if (Math.abs(this.speed) < 1.2) {
-        this.gear = -1;
+      if (this.transmission === "manual" && this.clutch < 0.5) {
+        this._grind();
+        return;
       }
+      if (this.gear === -1) this.gear = 1;
+      else if (Math.abs(this.speed) < 1.2) this.gear = -1;
       this.shiftTimer = 0.4;
     }
-    /** input: {throttle 0..1, brake 0..1, steer -1..1, clutch 0..1, retarder 0..1, handbrake bool, shiftUp, shiftDown, reverse} */
+    _grind() {
+      this.grind = 0.5;
+      this.applyDamage("engine", 0.4);
+    }
+    /** input: {throttle, brake, steer, clutch, retarder, handbrake, shiftUp, shiftDown, reverse} */
     update(dt, input, world, surface) {
       const spec = this.spec;
       dt = Math.min(dt, 0.05);
@@ -21796,9 +22302,10 @@ void main() {
       const speedFactor = 1 - Math.min(0.72, Math.abs(this.speed) / 55);
       const maxSteer = spec.steerLock * speedFactor;
       const target = input.steer * maxSteer;
-      const steerRate = 2.6 * dt;
+      const steerRate = (input.steer !== 0 ? 2.2 : 4.5) * dt;
       this.steer += MathUtils.clamp(target - this.steer, -steerRate, steerRate);
       if (this.shiftTimer > 0) this.shiftTimer -= dt;
+      if (this.grind > 0) this.grind -= dt;
       if (input.shiftUp) this.shiftUp();
       if (input.shiftDown) this.shiftDown();
       if (input.reverse) this.toggleReverse();
@@ -21812,38 +22319,45 @@ void main() {
         if (targetRpm > 1750 && this.gear > 0 && this.gear < this.gearRatios.length) this.shiftUp();
         else if (targetRpm < 1050 && this.gear > 1) this.shiftDown();
       }
-      const engaged = this.clutch < 0.6;
+      const engaged = this.clutch < 0.35;
       const idleRpm = 600;
       const desiredRpm = engaged ? Math.max(idleRpm, targetRpm) : idleRpm + this.throttle * 900;
       this.rpm += (desiredRpm - this.rpm) * Math.min(1, dt * 6);
       let engineForce = 0;
+      let wantedForce = 0;
       if (this.engineOn && ratio !== 0 && engaged) {
-        const tq = torqueAt(this.rpm, spec.torque) * this.throttle;
-        engineForce = tq * Math.abs(ratio) * finalDrive * 0.9 / wheelR;
-        if (ratio < 0) engineForce = -engineForce;
-        engineForce *= 0.55 + 0.45 * (this.condition.engine / 100);
+        const tq = torqueAt(this.rpm, spec.torque) * this.powerMul * this.throttle;
+        wantedForce = tq * Math.abs(ratio) * finalDrive * 0.9 / wheelR;
+        if (ratio < 0) wantedForce = -wantedForce;
+        wantedForce *= 0.55 + 0.45 * (this.condition.engine / 100);
       }
       const mu = this._grip(surface);
-      const driveShare = 0.55;
+      const driveShare = 0.55 + this.upgrades.chassis * 0.015;
       const maxTraction = mu * this.mass * G * driveShare;
-      engineForce = MathUtils.clamp(engineForce, -maxTraction, maxTraction);
+      engineForce = MathUtils.clamp(wantedForce, -maxTraction, maxTraction);
+      const slipNow = Math.abs(wantedForce) > maxTraction && Math.abs(wantedForce) > 1e3 ? 1 : 0;
+      this.wheelSpin += (slipNow - this.wheelSpin) * Math.min(1, dt * 8);
+      this.wheelSlip = this.wheelSpin;
       const drag = 0.5 * 1.2 * 0.72 * 9.5 * this.speed * Math.abs(this.speed);
       const rolling = 72e-4 * this.mass * G * Math.sign(this.speed);
       const grade = this._grade(world, this.x, this.z, this.yaw);
       const gradeForce = this.mass * G * Math.sin(grade);
       let brakeForce = 0;
-      if (this.brake > 0 || input.handbrake) {
-        const b = input.handbrake ? 1 : this.brake;
+      const brakeInput = input.handbrake ? 1 : this.brake;
+      if (brakeInput > 0) {
         const cond = 0.5 + 0.5 * (this.condition.brakes / 100);
-        const maxBrake = this.mass * G * 0.62 * cond;
-        brakeForce = b * maxBrake;
-        this.airPressure -= b * dt * 0.28;
+        const fade = 1 - MathUtils.clamp((this.brakeTemp - 75) / 120, 0, 0.45);
+        const absLimit = mu * this.mass * G * 0.92;
+        brakeForce = Math.min(brakeInput * this.mass * G * 0.62 * cond * fade, absLimit);
+        this.airPressure -= brakeInput * dt * 0.28;
         if (this.airPressure < 4.5) brakeForce *= 0.5;
+        this.brakeTemp += brakeInput * Math.abs(this.speed) * dt * 0.9;
       } else {
         this.airPressure = Math.min(8.5, this.airPressure + dt * 0.9);
       }
+      this.brakeTemp = Math.max(20, this.brakeTemp - dt * (1.2 + Math.abs(this.speed) * 0.25));
       const retarderForce = this.retarder * this.mass * G * 0.12 * (this.condition.brakes / 100);
-      const engineBrake = this.throttle < 0.05 && this.speed > 1 ? this.mass * G * 0.035 : 0;
+      const engineBrake = this.throttle < 0.05 && this.speed > 1 ? this.mass * G * 0.03 * (this.rpm / 1500) : 0;
       let accel = (engineForce - drag - rolling - gradeForce - Math.sign(this.speed) * (brakeForce + retarderForce + engineBrake)) / this.mass;
       if (Math.abs(this.speed) < 0.15 && (this.brake > 0 || input.handbrake) && this.throttle < 0.05) {
         this.speed = 0;
@@ -21851,7 +22365,8 @@ void main() {
       }
       this.gforceLong = accel / G;
       this.speed += accel * dt;
-      const yawRate = this.speed * Math.tan(this.steer) / spec.wheelbase;
+      const understeer = this.trailer ? 1 / (1 + this.trailer.mass / this.mass * 0.35) : 1;
+      const yawRate = this.speed * Math.tan(this.steer) / spec.wheelbase * understeer;
       this.yaw += yawRate * dt;
       this.gforceLat = this.speed * yawRate / G;
       this.x += Math.sin(this.yaw) * this.speed * dt;
@@ -21894,12 +22409,12 @@ void main() {
       if (surface === "snow") mu = 0.42;
       if (surface === "ice") mu = 0.28;
       if (surface === "grass") mu = 0.55;
-      return mu * (0.65 + 0.35 * (this.condition.tires / 100));
+      return mu * (0.65 + 0.35 * (this.condition.tires / 100)) * this.gripMul;
     }
     _grade(world, x, z, yaw) {
       const ahead = 6;
-      const h1 = heightAt(x + Math.sin(yaw) * ahead, z + Math.cos(yaw) * ahead);
-      const h0 = heightAt(x - Math.sin(yaw) * ahead, z - Math.cos(yaw) * ahead);
+      const h1 = groundHeight(x + Math.sin(yaw) * ahead, z + Math.cos(yaw) * ahead);
+      const h0 = groundHeight(x - Math.sin(yaw) * ahead, z - Math.cos(yaw) * ahead);
       return Math.atan2(h1 - h0, ahead * 2);
     }
     applyDamage(kind, amount) {
@@ -21909,113 +22424,204 @@ void main() {
       for (const k in this.condition) this.condition[k] = 100;
       this.cargoDamage = 0;
       this.airPressure = 8.5;
+      this.brakeTemp = 20;
     }
   };
   function mat(color, opts = {}) {
     return new MeshStandardMaterial({ color, roughness: opts.rough ?? 0.45, metalness: opts.metal ?? 0.35, ...opts });
   }
-  function box(w, h, d, m, x, y, z) {
+  function box(w, h, d, m, x, y, z, rx = 0, ry = 0, rz = 0) {
     const mesh = new Mesh(new BoxGeometry(w, h, d), m);
     mesh.position.set(x, y, z);
+    mesh.rotation.set(rx, ry, rz);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     return mesh;
   }
+  function cyl(r1, r2, h, seg, m, x, y, z, rx = 0, ry = 0, rz = 0) {
+    const mesh = new Mesh(new CylinderGeometry(r1, r2, h, seg), m);
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(rx, ry, rz);
+    mesh.castShadow = true;
+    return mesh;
+  }
+  function makeClusterTexture() {
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 96;
+    const g = c.getContext("2d");
+    g.fillStyle = "#05090d";
+    g.fillRect(0, 0, 256, 96);
+    for (const cx of [64, 192]) {
+      g.strokeStyle = "#2fd0ff";
+      g.lineWidth = 3;
+      g.beginPath();
+      g.arc(cx, 48, 34, Math.PI * 0.75, Math.PI * 2.25);
+      g.stroke();
+      g.fillStyle = "#2fd0ff";
+      for (let i = 0; i <= 8; i++) {
+        const a = Math.PI * 0.75 + i / 8 * Math.PI * 1.5;
+        g.fillRect(cx + Math.cos(a) * 30 - 1, 48 + Math.sin(a) * 30 - 1, 3, 3);
+      }
+    }
+    g.fillStyle = "#f5b942";
+    g.font = "bold 13px sans-serif";
+    g.textAlign = "center";
+    g.fillText("km/h", 64, 90);
+    g.fillText("x1000 rpm", 192, 90);
+    const t = new CanvasTexture(c);
+    return t;
+  }
   function buildTruckModel(spec, paintHex) {
     const g = new Group();
-    const paint = mat(paintHex ?? spec.paint, { rough: 0.28, metal: 0.6 });
+    const paint = mat(paintHex ?? spec.paint, { rough: 0.25, metal: 0.55 });
+    const paintDark = mat(new Color(paintHex ?? spec.paint).multiplyScalar(0.75), { rough: 0.35, metal: 0.5 });
     const dark = mat(1316378, { rough: 0.6, metal: 0.3 });
     const chrome = mat(13225686, { rough: 0.18, metal: 0.95 });
+    const rubber = mat(921361, { rough: 0.95, metal: 0 });
     const glass = new MeshStandardMaterial({ color: 10470616, roughness: 0.06, metalness: 0.85, transparent: true, opacity: 0.22, depthWrite: false, side: DoubleSide });
-    const tyre = mat(921361, { rough: 0.95, metal: 0 });
-    const hub = mat(12173255, { rough: 0.3, metal: 0.9 });
     const lightMat = new MeshStandardMaterial({ color: 16774864, emissive: 16773296, emissiveIntensity: 1.5 });
     const tailMat = new MeshStandardMaterial({ color: 9113359, emissive: 16718362, emissiveIntensity: 0.2 });
     const amberMat = new MeshStandardMaterial({ color: 9067008, emissive: 16753920, emissiveIntensity: 0.1 });
+    const amberL = amberMat.clone();
+    const amberR = amberMat.clone();
     const brakeMat = new MeshStandardMaterial({ color: 7997962, emissive: 16719904, emissiveIntensity: 0.15 });
-    g.add(box(1.05, 0.3, 8.4, dark, 0, 1.05, -0.2));
-    g.add(box(2.5, 0.28, 8.4, dark, 0, 1.28, -0.2));
-    const cabW = 2.5;
-    const cabH = 2.55;
-    const cabL = 2.35;
-    const cabZ = 3.1;
-    g.add(box(cabW, cabH, cabL, paint, 0, 1.45 + cabH / 2, cabZ));
-    g.add(box(cabW * 0.98, 0.9, 1.9, paint, 0, 1.45 + cabH + 0.42, cabZ - 0.5));
-    g.add(box(cabW * 0.9, 0.55, 0.7, paint, 0, 1.45 + cabH + 1.05, cabZ - 1.1));
-    g.add(box(cabW * 0.9, 0.95, 0.08, glass, 0, 1.45 + cabH * 0.72, cabZ + cabL / 2 + 0.02));
-    g.add(box(0.06, 0.72, 1.1, glass, cabW / 2 + 0.01, 1.45 + cabH * 0.72, cabZ + 0.25));
-    g.add(box(0.06, 0.72, 1.1, glass, -cabW / 2 - 0.01, 1.45 + cabH * 0.72, cabZ + 0.25));
-    g.add(box(cabW * 0.72, 0.85, 0.12, dark, 0, 2.25, cabZ + cabL / 2 + 0.05));
-    for (let i = 0; i < 4; i++) {
-      g.add(box(cabW * 0.68, 0.08, 0.06, chrome, 0, 1.95 + i * 0.19, cabZ + cabL / 2 + 0.12));
-    }
-    g.add(box(cabW * 1.02, 0.42, 0.34, mat(2764081, { rough: 0.7 }), 0, 1, cabZ + cabL / 2 + 0.16));
-    for (const sx of [-0.85, 0.85]) {
-      g.add(box(0.5, 0.26, 0.1, lightMat, sx, 1.15, cabZ + cabL / 2 + 0.3));
-      g.add(box(0.2, 0.14, 0.1, amberMat, sx * 0.62, 1.15, cabZ + cabL / 2 + 0.3));
-    }
-    for (const sx of [-1, 1]) {
-      g.add(box(0.1, 0.42, 0.22, dark, sx * (cabW / 2 + 0.32), 2.85, cabZ + 1));
-      g.add(box(0.24, 0.06, 0.06, dark, sx * (cabW / 2 + 0.16), 3, cabZ + 1));
-    }
+    const reverseMat = new MeshStandardMaterial({ color: 14540253, emissive: 16777215, emissiveIntensity: 0.05 });
     const interiorDark = mat(1777445, { rough: 0.9, metal: 0.05 });
-    g.add(box(2.3, 0.42, 0.45, interiorDark, 0, 2.02, cabZ + 0.82));
-    g.add(box(2.25, 0.2, 0.9, interiorDark, 0, 1.62, cabZ + 0.5));
-    const clusterMat = new MeshStandardMaterial({ color: 662050, emissive: 3133695, emissiveIntensity: 0.55 });
-    g.add(box(0.55, 0.22, 0.05, clusterMat, -0.42, 2.2, cabZ + 0.6));
-    const sw = new Mesh(new TorusGeometry(0.21, 0.028, 8, 18), interiorDark);
-    sw.position.set(-0.42, 2.32, cabZ + 0.5);
-    sw.rotation.x = -0.42;
-    g.add(sw);
-    g.add(box(0.2, 0.04, 0.04, interiorDark, -0.42, 2.32, cabZ + 0.6));
-    for (const sx of [-0.62, 0.62]) {
-      g.add(box(0.55, 1.1, 0.55, interiorDark, sx, 2.05, cabZ - 0.35));
-      g.add(box(0.5, 0.75, 0.12, interiorDark, sx, 2.72, cabZ - 0.62));
-    }
-    g.userData = { steerWheel: sw };
-    for (const sx of [-1.05, 1.05]) {
-      const st = new Mesh(new CylinderGeometry(0.09, 0.09, 2.6, 8), chrome);
-      st.position.set(sx, 3.1, cabZ - 1.4);
-      g.add(st);
+    const r = spec.wheelRadius;
+    const cabZ = 3.1;
+    const cabW = 2.5;
+    const cabL = 2.4;
+    const cabH = 2.5;
+    const cabBottom = 1.5;
+    g.add(box(0.14, 0.3, 7.9, dark, -0.45, 0.98, -0.2));
+    g.add(box(0.14, 0.3, 7.9, dark, 0.45, 0.98, -0.2));
+    for (const z of [-3.6, -2.2, -0.6, 1.4]) g.add(box(1.05, 0.12, 0.18, dark, 0, 0.98, z));
+    g.add(box(2.5, 0.16, 8, dark, 0, 1.2, -0.2));
+    g.add(box(cabW, cabH, cabL, paint, 0, cabBottom + cabH / 2, cabZ));
+    g.add(box(cabW * 0.97, 0.14, cabL * 0.96, paintDark, 0, cabBottom + cabH + 0.05, cabZ));
+    g.add(box(cabW * 0.96, 0.95, 1.9, paint, 0, cabBottom + cabH + 0.5, cabZ - 0.55));
+    g.add(box(cabW * 0.86, 0.5, 0.9, paintDark, 0, cabBottom + cabH + 1.2, cabZ - 1.15));
+    const deflector = box(cabW * 0.9, 0.08, 1.4, paint, 0, cabBottom + cabH + 1.55, cabZ - 0.9);
+    deflector.rotation.x = -0.28;
+    g.add(deflector);
+    const ws = box(cabW * 0.9, 0.98, 0.06, glass, 0, cabBottom + cabH * 0.72, cabZ + cabL / 2 + 0.02);
+    ws.rotation.x = -0.13;
+    g.add(ws);
+    const wiperPivots = [];
+    for (const sx of [-0.55, 0.55]) {
+      const pivot = new Group();
+      pivot.position.set(sx, cabBottom + cabH * 0.72 - 0.5, cabZ + cabL / 2 + 0.09);
+      const arm = box(0.05, 0.62, 0.04, dark, 0, 0.31, 0);
+      pivot.add(arm);
+      g.add(pivot);
+      wiperPivots.push(pivot);
     }
     for (const sx of [-1, 1]) {
-      const t = new Mesh(new CylinderGeometry(0.42, 0.42, 1.9, 12), chrome);
-      t.rotation.z = Math.PI / 2;
-      t.position.set(sx, 0.85, 0.9);
-      g.add(t);
+      g.add(box(0.05, 0.72, 1, glass, sx * (cabW / 2 + 5e-3), cabBottom + cabH * 0.7, cabZ + 0.3));
+      g.add(box(0.03, 1.5, 1.05, paintDark, sx * (cabW / 2 + 0.01), cabBottom + 1, cabZ + 0.25));
+      g.add(box(0.05, 0.06, 0.22, chrome, sx * (cabW / 2 + 0.03), cabBottom + 1.45, cabZ + 0.55));
+      g.add(box(0.42, 0.06, 0.5, dark, sx * (cabW / 2 - 0.05), 0.62, cabZ + 0.25));
+      g.add(box(0.42, 0.06, 0.5, dark, sx * (cabW / 2 - 0.05), 1, cabZ + 0.25));
     }
-    const fw = new Mesh(new CylinderGeometry(0.55, 0.55, 0.16, 12), dark);
-    fw.position.set(0, 1.5, -0.6);
+    g.add(box(cabW * 0.72, 0.8, 0.1, dark, 0, 2.25, cabZ + cabL / 2 + 0.05));
+    for (let i = 0; i < 4; i++) g.add(box(cabW * 0.66, 0.07, 0.06, chrome, 0, 1.98 + i * 0.18, cabZ + cabL / 2 + 0.12));
+    g.add(box(cabW * 1.02, 0.44, 0.4, mat(2764081, { rough: 0.7 }), 0, 1.12, cabZ + cabL / 2 + 0.18));
+    for (const sx of [-0.86, 0.86]) {
+      g.add(box(0.46, 0.26, 0.12, lightMat, sx, 1.3, cabZ + cabL / 2 + 0.34));
+      g.add(box(0.18, 0.12, 0.1, sx < 0 ? amberL : amberR, sx * 0.6, 1.3, cabZ + cabL / 2 + 0.34));
+      g.add(box(0.2, 0.14, 0.1, lightMat, sx * 0.75, 0.95, cabZ + cabL / 2 + 0.36));
+    }
+    g.add(box(0.52, 0.14, 0.03, mat(15921906, { rough: 0.7, metal: 0.1 }), 0, 0.92, cabZ + cabL / 2 + 0.4));
+    const visor = box(cabW * 0.95, 0.07, 0.45, paintDark, 0, cabBottom + cabH + 0.14, cabZ + cabL / 2 + 0.2);
+    visor.rotation.x = 0.35;
+    g.add(visor);
+    for (let i = -2; i <= 2; i++) g.add(box(0.14, 0.1, 0.08, amberMat, i * 0.36, cabBottom + cabH + 0.26, cabZ + cabL / 2 + 0.05));
+    for (const sx of [-0.3, 0.3]) g.add(cyl(0.07, 0.07, 0.5, 8, chrome, sx, cabBottom + cabH + 1.85, cabZ - 1.5, Math.PI / 2));
+    const mirrorGlassMat = new MeshBasicMaterial({ color: 9414840 });
+    const mirrors = {};
+    for (const sx of [-1, 1]) {
+      const mx = sx * (cabW / 2 + 0.32);
+      g.add(box(0.24, 0.52, 0.14, dark, mx, 3.2, cabZ + 1.02));
+      g.add(box(0.24, 0.06, 0.06, dark, sx * (cabW / 2 + 0.14), 3.42, cabZ + 1.02));
+      g.add(box(0.24, 0.06, 0.06, dark, sx * (cabW / 2 + 0.14), 3, cabZ + 1.02));
+      const glassPane = new Mesh(new PlaneGeometry(0.2, 0.44), mirrorGlassMat);
+      glassPane.position.set(mx, 3.2, cabZ + 1.1);
+      glassPane.rotation.y = Math.PI;
+      g.add(glassPane);
+      mirrors[sx < 0 ? "L" : "R"] = glassPane;
+    }
+    for (const sx of [-1.05, 1.05]) {
+      g.add(cyl(0.09, 0.09, 2.7, 10, chrome, sx, 2.85, cabZ - 1.55));
+      g.add(cyl(0.11, 0.11, 0.3, 10, dark, sx, 4.2, cabZ - 1.55));
+    }
+    for (const sx of [-1, 1]) g.add(cyl(0.42, 0.42, 1.9, 14, chrome, sx, 0.85, 0.9, 0, 0, Math.PI / 2));
+    g.add(cyl(0.3, 0.3, 0.9, 10, dark, 0.55, 0.8, -0.5, 0, 0, Math.PI / 2));
+    const fw = cyl(0.58, 0.58, 0.16, 14, dark, 0, 1.5, -0.65);
     g.add(fw);
+    for (const sx of [-0.95, 0.95]) g.add(box(0.62, 0.1, 1.9, dark, sx, r * 2 + 0.06, -2.5));
     for (const sx of [-0.9, 0.9]) {
-      g.add(box(0.3, 0.18, 0.08, tailMat, sx, 1.05, -4.4));
-      g.add(box(0.18, 0.16, 0.08, brakeMat, sx * 0.7, 1.05, -4.4));
-      g.add(box(0.14, 0.14, 0.08, amberMat, sx * 1.25, 1.05, -4.4));
+      g.add(box(0.28, 0.18, 0.08, tailMat, sx, 1.05, -4.35));
+      g.add(box(0.16, 0.16, 0.08, brakeMat, sx * 0.72, 1.05, -4.35));
+      g.add(box(0.14, 0.14, 0.08, sx < 0 ? amberL : amberR, sx * 1.28, 1.05, -4.35));
+      g.add(box(0.14, 0.14, 0.08, reverseMat, sx * 1.7, 1.05, -4.35));
     }
-    for (const sx of [-0.95, 0.95]) {
-      g.add(box(0.6, 0.12, 1.9, dark, sx, 1.32, -2.5));
+    g.add(box(2.3, 0.42, 0.5, interiorDark, 0, 2.02, cabZ + 0.8));
+    g.add(box(2.28, 0.22, 0.95, interiorDark, 0, 1.6, cabZ + 0.45));
+    const cluster = new Mesh(new PlaneGeometry(0.62, 0.24), new MeshBasicMaterial({ map: makeClusterTexture() }));
+    cluster.position.set(-0.42, 2.24, cabZ + 0.55);
+    cluster.rotation.y = Math.PI;
+    cluster.rotation.x = 0;
+    g.add(cluster);
+    const swGroup = new Group();
+    swGroup.position.set(-0.42, 2.36, cabZ + 0.42);
+    swGroup.rotation.x = -0.45;
+    const rim = new Mesh(new TorusGeometry(0.21, 0.026, 8, 22), interiorDark);
+    swGroup.add(rim);
+    swGroup.add(box(0.42, 0.035, 0.035, interiorDark, 0, 0, 0));
+    swGroup.add(box(0.035, 0.2, 0.035, interiorDark, 0, -0.11, 0));
+    swGroup.add(cyl(0.05, 0.05, 0.04, 10, interiorDark, 0, 0, 0, Math.PI / 2));
+    g.add(swGroup);
+    g.add(cyl(0.035, 0.035, 0.35, 8, interiorDark, -0.42, 2.3, cabZ + 0.6, Math.PI / 2.6));
+    g.add(cyl(0.02, 0.02, 0.35, 6, interiorDark, 0.05, 2.05, cabZ + 0.55));
+    g.add(cyl(0.045, 0.045, 0.06, 8, dark, 0.05, 2.24, cabZ + 0.55));
+    for (const sx of [-0.62, 0.62]) {
+      g.add(box(0.56, 0.16, 0.56, interiorDark, sx, 1.95, cabZ - 0.2));
+      g.add(box(0.52, 0.8, 0.14, interiorDark, sx, 2.5, cabZ - 0.48));
+      g.add(box(0.32, 0.2, 0.12, interiorDark, sx, 2.98, cabZ - 0.48));
     }
+    for (const sx of [-1, 1]) g.add(box(0.09, 1.1, 0.12, interiorDark, sx * (cabW / 2 - 0.08), cabBottom + cabH * 0.72, cabZ + cabL / 2 - 0.06));
     const wheels = [];
     const steerWheels = [];
-    const wGeo = new CylinderGeometry(spec.wheelRadius, spec.wheelRadius, 0.34, 16);
+    const wGeo = new CylinderGeometry(r, r, 0.36, 22);
     wGeo.rotateZ(Math.PI / 2);
-    const hubGeo = new CylinderGeometry(spec.wheelRadius * 0.5, spec.wheelRadius * 0.5, 0.36, 12);
+    const rimGeo = new CylinderGeometry(r * 0.6, r * 0.6, 0.37, 14);
+    rimGeo.rotateZ(Math.PI / 2);
+    const hubGeo = new CylinderGeometry(r * 0.22, r * 0.22, 0.4, 10);
     hubGeo.rotateZ(Math.PI / 2);
+    const boltGeo = new SphereGeometry(0.035, 6, 4);
     const axlePositions = spec.axles === "8x4" ? [3, -1.9, -3.1] : spec.axles === "4x2" ? [2.9, -2.4] : [3, -1.9, -3.05];
     for (let a = 0; a < axlePositions.length; a++) {
       const az = axlePositions[a];
-      const isSteer = a === 0;
-      for (const sx of [-1.05, 1.05]) {
-        const w = new Mesh(wGeo, tyre);
-        w.position.set(sx, spec.wheelRadius, az);
-        const h = new Mesh(hubGeo, hub);
-        w.add(h);
+      for (const sx of [-1.06, 1.06]) {
+        const w = new Mesh(wGeo, rubber);
+        w.position.set(sx, r, az);
+        const rimM = new Mesh(rimGeo, chrome);
+        w.add(rimM);
+        const hub = new Mesh(hubGeo, dark);
+        w.add(hub);
+        for (let b = 0; b < 6; b++) {
+          const ang = b / 6 * Math.PI * 2;
+          const bolt = new Mesh(boltGeo, chrome);
+          bolt.position.set(sx > 0 ? 0.19 : -0.19, Math.sin(ang) * r * 0.42, Math.cos(ang) * r * 0.42);
+          w.add(bolt);
+        }
         g.add(w);
         wheels.push(w);
-        if (isSteer) steerWheels.push(w);
+        if (a === 0) steerWheels.push(w);
       }
     }
-    g.userData = { ...g.userData, wheels, steerWheels, lightMat, tailMat, amberMat, brakeMat, paint };
+    g.userData = { wheels, steerWheels, lightMat, tailMat, amberMat, amberL, amberR, brakeMat, reverseMat, paint, steerWheel: swGroup, wipers: wiperPivots, mirrors, mirrorGlassMat };
     return g;
   }
   function buildTrailerModel(trailerSpec, cargoSpec, cargoMass) {
@@ -22024,26 +22630,35 @@ void main() {
     const chrome = mat(13225686, { rough: 0.2, metal: 0.9 });
     const tyre = mat(921361, { rough: 0.95 });
     const white = mat(14673130, { rough: 0.5, metal: 0.15 });
+    const accent = mat(trailerSpec.id === "reefer" ? 3112912 : trailerSpec.id === "tanker" ? 13672480 : 14701354);
     const L = trailerSpec.shape === "low" ? 11.5 : 12.2;
-    g.add(box(2.3, 0.24, L, dark, 0, 0.95, -L / 2));
+    g.add(box(0.16, 0.26, L, dark, -0.9, 0.95, -L / 2));
+    g.add(box(0.16, 0.26, L, dark, 0.9, 0.95, -L / 2));
     for (const sx of [-0.8, 0.8]) g.add(box(0.14, 1, 0.14, chrome, sx, 0.5, -2.2));
+    g.add(box(1.8, 0.1, 0.12, chrome, 0, 0.95, -2.2));
     if (trailerSpec.shape === "box") {
       const h = 2.7;
       g.add(box(2.55, h, L - 0.3, white, 0, 1.1 + h / 2, -L / 2));
       g.add(box(2.55, 0.12, L - 0.3, mat(12173770), 0, 1.1 + h, -L / 2));
-      g.add(box(2.3, 2.4, 0.1, mat(13226200), 0, 1.1 + h / 2, -L + 0.15));
-      g.add(box(2.58, 0.3, L - 0.4, mat(trailerSpec.id === "reefer" ? 3112912 : 14701354), 0, 1.6, -L / 2));
+      for (let i = 0; i < 8; i++) {
+        g.add(box(0.05, h - 0.2, 0.12, mat(12897493), 1.28, 1.1 + h / 2, -1.2 - i * 1.4));
+        g.add(box(0.05, h - 0.2, 0.12, mat(12897493), -1.28, 1.1 + h / 2, -1.2 - i * 1.4));
+      }
+      g.add(box(2.3, 2.45, 0.08, mat(13620958), 0, 1.1 + h / 2, -L + 0.14));
+      g.add(box(0.05, 2.3, 0.05, dark, 0, 1.1 + h / 2, -L + 0.1));
+      for (const sx of [-0.45, 0.45]) g.add(box(0.06, 1.9, 0.06, chrome, sx, 1.1 + h / 2, -L + 0.09));
+      g.add(box(2.58, 0.3, L - 0.4, accent, 0, 1.6, -L / 2));
+      g.add(box(2.2, 0.12, 0.12, dark, 0, 0.6, -L + 0.3));
     } else if (trailerSpec.shape === "tank") {
-      const t = new Mesh(new CylinderGeometry(1.15, 1.15, L - 1, 18), mat(13620700, { rough: 0.25, metal: 0.8 }));
+      const t = new Mesh(new CylinderGeometry(1.15, 1.15, L - 1, 20), mat(13620700, { rough: 0.25, metal: 0.8 }));
       t.rotation.x = Math.PI / 2;
       t.position.set(0, 2.1, -L / 2);
       g.add(t);
       g.add(box(2.4, 0.3, 0.2, dark, 0, 2.1, -1.2));
+      for (const z of [-1.5, -L + 1.5]) g.add(box(2.2, 0.2, 0.3, dark, 0, 1.35, z));
     } else if (trailerSpec.shape === "flat") {
       g.add(box(2.5, 0.18, L, mat(5982773, { rough: 0.9 }), 0, 1.16, -L / 2));
-      for (let i = 0; i < 6; i++) {
-        for (const sx of [-1.2, 1.2]) g.add(box(0.1, 1, 0.1, dark, sx, 1.7, -1.5 - i * 1.9));
-      }
+      for (let i = 0; i < 6; i++) for (const sx of [-1.2, 1.2]) g.add(box(0.1, 1, 0.1, dark, sx, 1.7, -1.5 - i * 1.9));
     } else {
       g.add(box(2.5, 0.16, L, mat(4013891, { rough: 0.85 }), 0, 0.78, -L / 2));
       g.add(box(2.3, 0.5, 3, dark, 0, 1, -L + 1.4));
@@ -22053,19 +22668,30 @@ void main() {
       g.add(box(2.2, ch, L * 0.62, mat(8219210, { rough: 0.9 }), 0, 1.28 + ch / 2, -L / 2));
     }
     const wheels = [];
-    const wGeo = new CylinderGeometry(0.5, 0.5, 0.36, 14);
+    const wGeo = new CylinderGeometry(0.5, 0.5, 0.36, 16);
     wGeo.rotateZ(Math.PI / 2);
+    const rimGeo = new CylinderGeometry(0.3, 0.3, 0.37, 12);
+    rimGeo.rotateZ(Math.PI / 2);
     for (const az of [-L + 1.5, -L + 2.7, -L + 3.9]) {
       for (const sx of [-1.05, 1.05]) {
         const w = new Mesh(wGeo, tyre);
         w.position.set(sx, 0.5, az);
+        w.add(new Mesh(rimGeo, chrome));
         g.add(w);
         wheels.push(w);
       }
+      g.add(box(2.5, 0.08, 0.9, dark, 0, 1.06, az));
     }
     const tailMat = new MeshStandardMaterial({ color: 9113359, emissive: 16718362, emissiveIntensity: 0.2 });
-    for (const sx of [-0.85, 0.85]) g.add(box(0.28, 0.16, 0.08, tailMat, sx, 0.95, -L + 0.05));
-    g.userData = { wheels, tailMat };
+    const amberMat = new MeshStandardMaterial({ color: 9067008, emissive: 16753920, emissiveIntensity: 0.1 });
+    for (const sx of [-0.85, 0.85]) {
+      g.add(box(0.28, 0.16, 0.08, tailMat, sx, 0.95, -L + 0.05));
+      g.add(box(0.14, 0.14, 0.08, amberMat, sx * 1.3, 0.95, -L + 0.05));
+    }
+    g.add(box(0.5, 0.13, 0.03, mat(15921906, { rough: 0.7 }), 0, 0.75, -L + 0.02));
+    g.add(box(2.3, 0.06, 0.05, mat(13684944, { rough: 0.4 }), 0, 1.05, -L + 0.06));
+    for (const sx of [-1.1, 1.1]) g.add(box(0.1, 0.6, 0.05, dark, sx, 0.75, -L + 0.1));
+    g.userData = { wheels, tailMat, amberMat };
     return g;
   }
 
@@ -22330,6 +22956,8 @@ void main() {
           speed: 0,
           target: e.limit / 3.6 * kind.speed * (0.85 + Math.random() * 0.2),
           laneOffset: e.width * 0.22 * dir,
+          laneTarget: e.width * 0.22 * dir,
+          laneChange: 0,
           yaw: 0,
           stuck: 0
         };
@@ -22360,12 +22988,26 @@ void main() {
       v.dir = e.a === nodeId ? 1 : -1;
       v.s = v.dir > 0 ? 0 : e.len;
       v.laneOffset = e.width * 0.22 * v.dir;
+      v.laneTarget = v.laneOffset;
+      v.laneChange = 0;
       v.target = e.limit / 3.6 * v.kind.speed * (0.85 + Math.random() * 0.2);
     }
     update(dt, player) {
       const w = this.world;
+      const speedFactor = this.speedFactor ?? 1;
       for (const v of this.vehicles) {
         if (v.active === false) continue;
+        const pdx = player ? player.x - v.mesh.position.x : 0;
+        const pdz = player ? player.z - v.mesh.position.z : 0;
+        const nearPlayer = player ? pdx * pdx + pdz * pdz < 900 * 900 : true;
+        if (v.laneChange > 0) {
+          v.laneChange -= dt;
+          v.laneOffset += (v.laneTarget - v.laneOffset) * Math.min(1, dt * 1.2);
+        } else if (nearPlayer && v.edge.lanes >= 4 && Math.random() < dt * 0.02) {
+          v.laneChange = 3;
+          const base = v.edge.width * 0.22 * v.dir;
+          v.laneTarget = Math.random() < 0.5 ? base : -base;
+        }
         const remaining = v.dir > 0 ? v.edge.len - v.s : v.s;
         const endNodeId = v.dir > 0 ? v.edge.b : v.edge.a;
         const tl = this.lights.get(endNodeId);
@@ -22379,11 +23021,13 @@ void main() {
           if (tl.phase === 0 && remaining < 22 && remaining > 1) stopForLight = true;
         }
         let gap = 999;
-        for (const o of this.vehicles) {
-          if (o === v || o.active === false) continue;
-          if (o.edge === v.edge && o.dir === v.dir) {
-            const d = (o.s - v.s) * v.dir;
-            if (d > 0 && d < gap) gap = d;
+        if (nearPlayer) {
+          for (const o of this.vehicles) {
+            if (o === v || o.active === false) continue;
+            if (o.edge === v.edge && o.dir === v.dir) {
+              const d = (o.s - v.s) * v.dir;
+              if (d > 0 && d < gap) gap = d;
+            }
           }
         }
         if (player) {
@@ -22398,7 +23042,7 @@ void main() {
           }
         }
         const safeGap = 8 + v.speed * 1.5;
-        let target = v.target;
+        let target = v.target * speedFactor;
         if (stopForLight && remaining < 22) target = Math.max(0, (remaining - 4) * 0.45);
         if (gap < safeGap) target = Math.min(target, Math.max(0, (gap - 5) * 0.7));
         v.speed += (target - v.speed) * Math.min(1, dt * 1.6);
@@ -22416,7 +23060,7 @@ void main() {
           const oz = tx * Math.sign(v.laneOffset) * Math.abs(v.laneOffset);
           const px = p.x + ox;
           const pz = p.z + oz;
-          v.mesh.position.set(px, heightAt(px, pz) + 0.05, pz);
+          v.mesh.position.set(px, groundHeight(px, pz) + 0.05, pz);
           v.yaw = Math.atan2(tx, tz);
           v.mesh.rotation.y = v.yaw;
         }
@@ -22426,23 +23070,47 @@ void main() {
 
   // src/weather.js
   var WEATHER_DEF = {
-    clear: { fog: 16e-5, rain: 0, snow: 0, cloud: 0.1, wet: 0, sun: 1, wind: 0.2 },
-    cloudy: { fog: 22e-5, rain: 0, snow: 0, cloud: 0.55, wet: 0, sun: 0.75, wind: 0.4 },
-    overcast: { fog: 3e-4, rain: 0, snow: 0, cloud: 0.9, wet: 0, sun: 0.45, wind: 0.5 },
-    rain: { fog: 42e-5, rain: 0.5, snow: 0, cloud: 0.95, wet: 0.8, sun: 0.3, wind: 0.7 },
-    heavyrain: { fog: 6e-4, rain: 1, snow: 0, cloud: 1, wet: 1, sun: 0.2, wind: 1 },
-    fog: { fog: 11e-4, rain: 0, snow: 0, cloud: 0.8, wet: 0.3, sun: 0.35, wind: 0.1 },
-    thunderstorm: { fog: 65e-5, rain: 1, snow: 0, cloud: 1, wet: 1, sun: 0.15, wind: 1, lightning: true },
-    snow: { fog: 5e-4, rain: 0, snow: 0.9, cloud: 0.9, wet: 0.5, sun: 0.4, wind: 0.6 }
+    clear: { fog: 16e-5, rain: 0, snow: 0, cloud: 0.15, wet: 0, sun: 1, wind: 0.2, speed: 1 },
+    cloudy: { fog: 22e-5, rain: 0, snow: 0, cloud: 0.55, wet: 0, sun: 0.75, wind: 0.4, speed: 1 },
+    overcast: { fog: 3e-4, rain: 0, snow: 0, cloud: 0.9, wet: 0, sun: 0.45, wind: 0.5, speed: 0.95 },
+    rain: { fog: 42e-5, rain: 0.5, snow: 0, cloud: 0.95, wet: 0.8, sun: 0.3, wind: 0.7, speed: 0.88 },
+    heavyrain: { fog: 6e-4, rain: 1, snow: 0, cloud: 1, wet: 1, sun: 0.2, wind: 1, speed: 0.8 },
+    fog: { fog: 11e-4, rain: 0, snow: 0, cloud: 0.8, wet: 0.3, sun: 0.35, wind: 0.1, speed: 0.85 },
+    thunderstorm: { fog: 65e-5, rain: 1, snow: 0, cloud: 1, wet: 1, sun: 0.15, wind: 1, speed: 0.78, lightning: true },
+    snow: { fog: 5e-4, rain: 0, snow: 0.9, cloud: 0.9, wet: 0.5, sun: 0.4, wind: 0.6, speed: 0.7 }
   };
+  function makeCloudTexture() {
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 128;
+    const g = c.getContext("2d");
+    g.clearRect(0, 0, 256, 128);
+    for (let i = 0; i < 26; i++) {
+      const x = 40 + Math.random() * 176;
+      const y = 40 + Math.random() * 48;
+      const r = 18 + Math.random() * 34;
+      const grd = g.createRadialGradient(x, y, 0, x, y, r);
+      grd.addColorStop(0, "rgba(255,255,255,0.5)");
+      grd.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = grd;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+    }
+    return new CanvasTexture(c);
+  }
   var WeatherSystem = class {
-    constructor(scene, camera) {
+    constructor(scene, camera, renderer) {
       this.scene = scene;
       this.camera = camera;
+      this.renderer = renderer;
       this.type = "clear";
       this.hour = 10;
       this.timeScale = 1;
-      this.dayLengthSec = 1440 / this.timeScale;
+      this.surface = "dry";
+      this.wetness = 0;
+      this.def = WEATHER_DEF.clear;
+      this.speedFactor = 1;
       this.sun = new DirectionalLight(16777215, 3);
       this.sun.castShadow = true;
       this.sun.shadow.mapSize.set(2048, 2048);
@@ -22460,6 +23128,75 @@ void main() {
       scene.add(this.hemi);
       this.fog = new FogExp2(10470624, 2e-4);
       scene.fog = this.fog;
+      this.skyUniforms = {
+        topColor: { value: new Color(4161488) },
+        bottomColor: { value: new Color(12376302) },
+        sunDir: { value: new Vector3(0, 1, 0) },
+        sunColor: { value: new Color(16773312) },
+        sunIntensity: { value: 1 }
+      };
+      const skyGeo = new SphereGeometry(6e3, 32, 16);
+      const skyMat = new ShaderMaterial({
+        uniforms: this.skyUniforms,
+        side: BackSide,
+        depthWrite: false,
+        fog: false,
+        vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }`,
+        fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 bottomColor;
+        uniform vec3 sunDir;
+        uniform vec3 sunColor;
+        uniform float sunIntensity;
+        varying vec3 vWorldPos;
+        void main() {
+          vec3 dir = normalize(vWorldPos - cameraPosition);
+          float h = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
+          vec3 col = mix(bottomColor, topColor, pow(h, 0.75));
+          float sd = max(dot(dir, normalize(sunDir)), 0.0);
+          col += sunColor * pow(sd, 350.0) * 4.0 * sunIntensity;
+          col += sunColor * pow(sd, 14.0) * 0.4 * sunIntensity;
+          gl_FragColor = vec4(col, 1.0);
+        }`
+      });
+      this.skyDome = new Mesh(skyGeo, skyMat);
+      this.skyDome.frustumCulled = false;
+      this.skyDome.renderOrder = -10;
+      scene.add(this.skyDome);
+      const starGeo = new BufferGeometry();
+      const starPos = new Float32Array(1400 * 3);
+      for (let i = 0; i < 1400; i++) {
+        const th = Math.random() * Math.PI * 2;
+        const ph = Math.acos(Math.random());
+        const r = 5200;
+        starPos[i * 3] = Math.sin(ph) * Math.cos(th) * r;
+        starPos[i * 3 + 1] = Math.cos(ph) * r;
+        starPos[i * 3 + 2] = Math.sin(ph) * Math.sin(th) * r;
+      }
+      starGeo.setAttribute("position", new BufferAttribute(starPos, 3));
+      this.stars = new Points(starGeo, new PointsMaterial({ color: 16777215, size: 22, transparent: true, opacity: 0, depthWrite: false, fog: false, sizeAttenuation: true }));
+      this.stars.frustumCulled = false;
+      scene.add(this.stars);
+      this.cloudTex = makeCloudTexture();
+      this.clouds = [];
+      const cloudMat = new MeshBasicMaterial({ map: this.cloudTex, transparent: true, opacity: 0.5, depthWrite: false, fog: false, side: DoubleSide });
+      this.cloudMat = cloudMat;
+      for (let i = 0; i < 18; i++) {
+        const m = new Mesh(new PlaneGeometry(1400, 620), cloudMat);
+        m.rotation.x = -Math.PI / 2;
+        m.rotation.z = Math.random() * Math.PI * 2;
+        m.position.set((Math.random() - 0.5) * 6e3, 620 + Math.random() * 260, (Math.random() - 0.5) * 6e3);
+        m.renderOrder = -5;
+        m.frustumCulled = false;
+        scene.add(m);
+        this.clouds.push(m);
+      }
       this.rainCount = 6e3;
       const rgeo = new BufferGeometry();
       const rpos = new Float32Array(this.rainCount * 3);
@@ -22481,16 +23218,35 @@ void main() {
       this.lightningTimer = 0;
       this._colA = new Color();
       this._colB = new Color();
-      this.surface = "dry";
-      this.wetness = 0;
+      this.isNight = false;
+      this.envRT = null;
+      this.envTimer = 0;
+      this.pmrem = null;
     }
     setWeather(type) {
       if (!WEATHER_DEF[type]) type = "clear";
       this.type = type;
       this.def = WEATHER_DEF[type];
+      this.envTimer = 0;
     }
     setTime(hour) {
       this.hour = (hour % 24 + 24) % 24;
+    }
+    /** build/refresh the IBL environment from the current sky */
+    refreshEnvironment() {
+      if (!this.renderer) return;
+      try {
+        if (!this.pmrem) this.pmrem = new PMREMGenerator(this.renderer);
+        const envScene = new Scene();
+        const dome = new Mesh(new SphereGeometry(50, 24, 12), this.skyDome.material);
+        envScene.add(dome);
+        const rt = this.pmrem.fromScene(envScene, 0.04);
+        if (this.envRT) this.envRT.dispose();
+        this.envRT = rt;
+        this.scene.environment = rt.texture;
+      } catch (e) {
+        console.warn("env map failed", e);
+      }
     }
     update(dt, targetPos) {
       this.hour = (this.hour + dt * this.timeScale / 60) % 24;
@@ -22511,15 +23267,32 @@ void main() {
       this.sun.color.copy(sunColorDay).lerp(sunColorDusk, dusk * 0.85);
       this.sun.intensity = (isNight ? 0.05 : 2.6 * day) * def.sun + (isNight ? 0.12 : 0);
       this.hemi.intensity = 0.18 + day * 0.85 * (0.5 + def.sun * 0.5);
-      const skyDay = new Color(8829160);
+      const skyDay = new Color(5214168);
       const skyDusk = new Color(15764043);
-      const skyNight = new Color(395800);
+      const skyNight = new Color(330004);
       const sky = this._colA.copy(skyNight).lerp(skyDay, day);
       sky.lerp(skyDusk, dusk * 0.6 * day);
       if (def.cloud > 0.5) sky.lerp(new Color(7042176), (def.cloud - 0.5) * 0.9);
       this.scene.background = sky;
+      const horizon = this._colB.copy(sky).lerp(new Color(13621730), 0.35 * day + 0.1);
+      this.skyUniforms.topColor.value.copy(sky);
+      this.skyUniforms.bottomColor.value.copy(horizon);
+      this.skyUniforms.sunDir.value.set(sunX, sunY, sunZ).normalize();
+      this.skyUniforms.sunColor.value.copy(this.sun.color);
+      this.skyUniforms.sunIntensity.value = isNight ? 0 : day * (1 - def.cloud * 0.6);
       this.fog.color.copy(sky).lerp(new Color(11056320), def.cloud * 0.4);
       this.fog.density = def.fog;
+      this.stars.position.copy(this.camera.position);
+      this.stars.material.opacity = MathUtils.clamp(1 - day * 3.2, 0, 1) * (1 - def.cloud * 0.7);
+      this.cloudMat.opacity = 0.08 + def.cloud * 0.55;
+      for (const c of this.clouds) {
+        c.position.x += dt * 12 * (0.4 + def.wind);
+        if (c.position.x > targetPos.x + 3200) c.position.x = targetPos.x - 3200;
+        c.position.z += (targetPos.z - c.position.z) * 0.02;
+        c.position.y = 620 + 260 * 0.5;
+        c.visible = def.cloud > 0.05;
+      }
+      this.skyDome.position.copy(this.camera.position);
       this.rain.visible = def.rain > 0;
       this.snow.visible = def.snow > 0;
       const pos = this.rain.geometry.attributes.position;
@@ -22567,7 +23340,13 @@ void main() {
       if (def.snow > 0.3) this.surface = "snow";
       else if (this.wetness > 0.35) this.surface = "wet";
       else this.surface = "dry";
+      this.speedFactor = def.speed ?? 1;
       this.isNight = isNight;
+      this.envTimer += dt;
+      if (this.envTimer > 45) {
+        this.envTimer = 0;
+        this.refreshEnvironment();
+      }
     }
   };
 
@@ -22616,6 +23395,27 @@ void main() {
         this.roadGain.gain.value = 0;
         this.roadSrc.connect(this.roadFilter).connect(this.roadGain).connect(this.master);
         this.roadSrc.start();
+        this.windSrc = this.ctx.createBufferSource();
+        this.windSrc.buffer = this.noiseBuf;
+        this.windSrc.loop = true;
+        this.windFilter = this.ctx.createBiquadFilter();
+        this.windFilter.type = "bandpass";
+        this.windFilter.frequency.value = 520;
+        this.windFilter.Q.value = 0.6;
+        this.windGain = this.ctx.createGain();
+        this.windGain.gain.value = 0;
+        this.windSrc.connect(this.windFilter).connect(this.windGain).connect(this.master);
+        this.windSrc.start();
+        this.ambSrc = this.ctx.createBufferSource();
+        this.ambSrc.buffer = this.noiseBuf;
+        this.ambSrc.loop = true;
+        this.ambFilter = this.ctx.createBiquadFilter();
+        this.ambFilter.type = "lowpass";
+        this.ambFilter.frequency.value = 260;
+        this.ambGain = this.ctx.createGain();
+        this.ambGain.gain.value = 0.012;
+        this.ambSrc.connect(this.ambFilter).connect(this.ambGain).connect(this.master);
+        this.ambSrc.start();
         this.ready = true;
       } catch (e) {
         console.warn("Audio init failed", e);
@@ -22648,6 +23448,16 @@ void main() {
         o.start();
         oscs.push({ o, h: harmonics[i] });
       }
+      const exhSrc = ctx.createBufferSource();
+      exhSrc.buffer = this.noiseBuf;
+      exhSrc.loop = true;
+      const exhFilter = ctx.createBiquadFilter();
+      exhFilter.type = "lowpass";
+      exhFilter.frequency.value = 180;
+      const exhGain = ctx.createGain();
+      exhGain.gain.value = 0;
+      exhSrc.connect(exhFilter).connect(exhGain).connect(this.master);
+      exhSrc.start();
       const turbo = ctx.createOscillator();
       turbo.type = "sine";
       turbo.frequency.value = 1800;
@@ -22655,13 +23465,14 @@ void main() {
       tg.gain.value = 0;
       turbo.connect(tg).connect(this.master);
       turbo.start();
-      this.engine = { g, lp, oscs, turbo, tg, base };
+      this.engine = { g, lp, oscs, turbo, tg, base, exhGain, exhFilter, exhSrc };
     }
     stopEngine() {
       if (this.engine) {
         try {
           this.engine.oscs.forEach(({ o }) => o.stop());
           this.engine.turbo.stop();
+          this.engine.exhSrc.stop();
         } catch (e) {
         }
         this.engine = null;
@@ -22679,10 +23490,19 @@ void main() {
       e.lp.frequency.value = 400 + rpm * 0.6 + throttle * 900;
       if (this.roadGain) this.roadGain.gain.value = Math.min(0.16, speedKmh / 100 * 0.14) * (cabin ? 0.55 : 1);
       if (this.roadFilter) this.roadFilter.frequency.value = 280 + speedKmh * 4;
+      if (this.engine.exhGain) {
+        this.engine.exhGain.gain.value = (0.02 + throttle * 0.09) * (cabin ? 0.5 : 1);
+        this.engine.exhFilter.frequency.value = 120 + rpm * 0.12;
+      }
+      if (this.windGain) this.windGain.gain.value = Math.min(0.09, Math.pow(speedKmh / 140, 2) * 0.12) * (cabin ? 0.45 : 1);
     }
     setRain(amount) {
       if (!this.ready) return;
       this.rainGain.gain.value = amount * 0.22;
+    }
+    setAmbience(level) {
+      if (!this.ready || !this.ambGain) return;
+      this.ambGain.gain.value = 6e-3 + Math.min(1, level) * 0.03;
     }
     horn(on) {
       if (!this.ready) return;
@@ -22913,7 +23733,8 @@ void main() {
         camera: "chase",
         units: "metric",
         mouseSteer: false,
-        trafficDensity: 1
+        trafficDensity: 1,
+        transmission: "auto"
       },
       weather: "clear",
       lastCity: "veltora",
@@ -23237,7 +24058,7 @@ void main() {
             break;
           }
           s.money -= 600;
-          rec.paint = PAINTS[Math.floor(Math.random() * PAINTS.length)];
+          rec.paint = el.dataset.color !== void 0 ? Number(el.dataset.color) : PAINTS[Math.floor(Math.random() * PAINTS.length)];
           if (idx === s.currentTruck) g._spawnPlayerTruck();
           this._renderGarage();
           this.toast("New paint applied");
@@ -23329,7 +24150,9 @@ void main() {
         <button class="btn small ghost" data-action="mode" data-mode="convoy">Convoy Mode</button>
         <button class="btn small ghost" data-action="mode" data-mode="school">Driving School</button>
       </div>
-      <div style="margin-top:16px;color:#5b6b80">${hasSave ? "Save file detected." : "No save yet."}</div>
+      <div style="margin-top:14px"><b>NEW IN 2.0</b></div>
+      <div style="font-size:12px;line-height:1.5">Bridges &amp; tunnels \xB7 ports, airport, dealerships, rest stops \xB7 detailed trucks with working mirrors, indicators (Z/X), wipers, brake lights \xB7 fixed-timestep physics with clutch, brake fade, ABS and wheel slip \xB7 lane-changing traffic \xB7 sky dome, clouds, stars and reflections \xB7 richer engine audio</div>
+      <div style="margin-top:12px;color:#5b6b80">${hasSave ? "Save file detected." : "No save yet."}</div>
     `;
     }
     // -----------------------------------------------------------------------
@@ -23671,6 +24494,7 @@ void main() {
             <button class="btn small ghost" data-action="repair-truck" data-idx="${i}">Repair (${formatMoney(g.career.repairCost(t))})</button>
             <button class="btn small ghost" data-action="refuel-truck" data-idx="${i}">Refuel</button>
             <button class="btn small ghost" data-action="paint-truck" data-idx="${i}">Repaint (\u20AC600)</button>
+            ${PAINTS.map((p) => `<button class="btn small ghost" title="Paint #${p.toString(16)}" data-action="paint-truck" data-idx="${i}" data-color="${p}" style="width:22px;height:22px;padding:0;background:#${p.toString(16).padStart(6, "0")}"></button>`).join("")}
             <button class="btn small ghost" data-action="upgrade-truck" data-idx="${i}" data-kind="engine">Engine + (\u20AC14k)</button>
             <button class="btn small ghost" data-action="upgrade-truck" data-idx="${i}" data-kind="transmission">Gearbox + (\u20AC11k)</button>
             <button class="btn small ghost" data-action="upgrade-truck" data-idx="${i}" data-kind="tires">Tyres + (\u20AC6.5k)</button>
@@ -23743,6 +24567,12 @@ void main() {
       <div class="settings-row"><span>Traffic density</span>
         <input type="range" id="set-traffic" min="0" max="100" value="${Math.round(st.trafficDensity * 100)}" />
       </div>
+      <div class="settings-row"><span>Transmission</span>
+        <select id="set-trans">
+          <option value="auto" ${st.transmission !== "manual" ? "selected" : ""}>Automatic</option>
+          <option value="manual" ${st.transmission === "manual" ? "selected" : ""}>Manual (R / Q to shift, hold Shift = clutch)</option>
+        </select>
+      </div>
       <div class="settings-row"><span>Camera</span>
         <select id="set-cam">
           ${["chase", "cockpit", "cinematic", "passenger"].map((c) => `<option ${st.camera === c ? "selected" : ""}>${c}</option>`).join("")}
@@ -23775,6 +24605,11 @@ void main() {
       bind("set-traffic", "input", (e) => {
         st.trafficDensity = Number(e.target.value) / 100;
         g.traffic.setDensity(st.trafficDensity * (GRAPHICS_PRESETS[st.graphics]?.traffic ?? 1));
+      });
+      bind("set-trans", "change", (e) => {
+        st.transmission = e.target.value;
+        if (g.physics) g.physics.transmission = st.transmission;
+        this.toast("Transmission: " + st.transmission.toUpperCase());
       });
       bind("set-cam", "change", (e) => {
         st.camera = e.target.value;
@@ -23874,6 +24709,17 @@ void main() {
           this.physics.engineOn = !this.physics.engineOn;
           this.ui.toast(this.physics.engineOn ? "Engine on" : "Engine off");
           break;
+        case "KeyZ":
+          this.indicator.left = !this.indicator.left;
+          this.indicator.right = false;
+          break;
+        case "KeyX":
+          this.indicator.right = !this.indicator.right;
+          this.indicator.left = false;
+          break;
+        case "KeyV":
+          this.indicator.hazard = !this.indicator.hazard;
+          break;
         case "KeyB":
           break;
       }
@@ -23902,7 +24748,8 @@ void main() {
       this.world = new World(this.scene);
       await step(60, "Spawning traffic and weather\u2026");
       this.traffic = new TrafficSystem(this.scene, this.world, 90);
-      this.weather = new WeatherSystem(this.scene, this.camera);
+      this.weather = new WeatherSystem(this.scene, this.camera, this.renderer);
+      this.weather.refreshEnvironment();
       await step(80, "Loading profile\u2026");
       const saved = Career.load();
       if (saved) this.career = new Career(saved);
@@ -24009,8 +24856,9 @@ void main() {
       this.physics.fuel = rec.fuel;
       this.physics.odometer = rec.odometer;
       this.physics.condition = { ...rec.condition };
-      this.physics.transmission = "auto";
+      this.physics.transmission = s.settings.transmission || "auto";
       this.physics.engineOn = true;
+      this.physics.applyUpgrades(rec.upgrades);
       this.currentRec = rec;
       this.truckMesh = buildTruckModel(spec, rec.paint);
       this.scene.add(this.truckMesh);
@@ -24028,10 +24876,86 @@ void main() {
       this.camMode = s.settings.camera || "chase";
       this.camera.fov = s.settings.fov || 70;
       this.camera.updateProjectionMatrix();
-      this.camera.position.set(startX - Math.sin(this.physics.yaw) * 18, heightAt(startX, startZ) + 8, startZ - Math.cos(this.physics.yaw) * 18);
+      this._setupMirrors();
+      this.indicator = { left: false, right: false, hazard: false };
+      this.camera.position.set(startX - Math.sin(this.physics.yaw) * 18, groundHeight(startX, startZ) + 8, startZ - Math.cos(this.physics.yaw) * 18);
       this._updateCamera(1);
       this.audio.startEngine(spec);
       this.ui.updateHud();
+    }
+    _setupMirrors() {
+      if (this.mirrorRT) {
+        this.mirrorRT.L.dispose();
+        this.mirrorRT.R.dispose();
+      }
+      this.mirrorRT = {
+        L: new WebGLRenderTarget(256, 128),
+        R: new WebGLRenderTarget(256, 128)
+      };
+      this.mirrorCam = {
+        L: new PerspectiveCamera(38, 2, 0.5, 400),
+        R: new PerspectiveCamera(38, 2, 0.5, 400)
+      };
+      const ud = this.truckMesh.userData;
+      if (ud.mirrors && ud.mirrorGlassMat) {
+        ud.mirrorGlassMat.map = this.mirrorRT.L.texture;
+        ud.mirrorGlassMat.needsUpdate = true;
+        ud.mirrorGlassMatR = ud.mirrorGlassMat.clone();
+        ud.mirrorGlassMatR.map = this.mirrorRT.R.texture;
+        ud.mirrorGlassMatR.needsUpdate = true;
+        if (ud.mirrors.R) ud.mirrors.R.material = ud.mirrorGlassMatR;
+      }
+      this.mirrorFrame = 0;
+    }
+    _updateMirrors() {
+      if (!this.mirrorRT || !this.truckMesh.userData.mirrors) return;
+      const preset = GRAPHICS_PRESETS[this.career.state.settings.graphics] || GRAPHICS_PRESETS.high;
+      if (!preset.shadows && this.career.state.settings.graphics === "low") return;
+      this.truckMesh.updateMatrixWorld(true);
+      this.mirrorFrame++;
+      if (this.mirrorFrame % 3 !== 0) return;
+      const ud = this.truckMesh.userData;
+      const p = this.physics;
+      const fwd = new Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+      const right = new Vector3(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
+      const v = new Vector3();
+      for (const side of ["L", "R"]) {
+        const pane = ud.mirrors[side];
+        if (!pane) continue;
+        pane.getWorldPosition(v);
+        const cam = this.mirrorCam[side];
+        cam.position.copy(v);
+        const dir = fwd.clone().multiplyScalar(-1).add(right.clone().multiplyScalar(side === "L" ? -0.28 : 0.28));
+        cam.lookAt(v.x + dir.x * 20, v.y - 2.2, v.z + dir.z * 20);
+        const wasVisible = pane.visible;
+        pane.visible = false;
+        this.renderer.setRenderTarget(this.mirrorRT[side]);
+        this.renderer.render(this.scene, cam);
+        this.renderer.setRenderTarget(null);
+        pane.visible = wasVisible;
+      }
+    }
+    _updateLights(dt, p) {
+      const ud = this.truckMesh.userData;
+      const lit = this.lightsOn || this.weather.isNight;
+      this.headlights.forEach((h) => h.intensity = lit ? 6 : 0);
+      ud.lightMat.emissiveIntensity = lit ? 3 : 0.6;
+      ud.brakeMat.emissiveIntensity = p.brake > 0.1 || this.keys.Space ? 3 : 0.15;
+      ud.tailMat.emissiveIntensity = lit ? 2.5 : 0.3;
+      if (ud.reverseMat) ud.reverseMat.emissiveIntensity = p.gear === -1 ? 2.5 : 0.05;
+      const blinkOn = this.time * 1.4 % 1 < 0.5;
+      const ind = this.indicator || { left: false, right: false, hazard: false };
+      const leftOn = (ind.left || ind.hazard) && blinkOn;
+      const rightOn = (ind.right || ind.hazard) && blinkOn;
+      if ((leftOn || rightOn) && !this._blinkPrev) this.audio.indicatorTick();
+      this._blinkPrev = leftOn || rightOn;
+      if (ud.amberL) ud.amberL.emissiveIntensity = leftOn ? 3.5 : 0.1;
+      if (ud.amberR) ud.amberR.emissiveIntensity = rightOn ? 3.5 : 0.1;
+      const wet = (this.weather.def.rain || 0) > 0.1 || (this.weather.def.snow || 0) > 0.2;
+      if (ud.wipers) {
+        const ang = wet ? Math.sin(this.time * 5.5) * 0.75 : 0;
+        ud.wipers.forEach((w, i) => w.rotation.z = i === 0 ? ang : ang * 0.95);
+      }
     }
     _restoreJob() {
       const job = this.career.state.activeJob;
@@ -24109,7 +25033,7 @@ void main() {
       );
       beam.position.y = 60;
       g.add(beam);
-      g.position.set(depot.ex, heightAt(depot.ex, depot.ez) + 1, depot.ez);
+      g.position.set(depot.ex, groundHeight(depot.ex, depot.ez) + 1, depot.ez);
       this.marker = g;
       this.scene.add(g);
       const fromNode = this.world.nearestNode(this.physics.x, this.physics.z);
@@ -24219,7 +25143,7 @@ void main() {
       const ring = new Mesh(new TorusGeometry(9, 0.8, 8, 28), new MeshBasicMaterial({ color: 3791242 }));
       ring.rotation.x = Math.PI / 2;
       g.add(ring);
-      g.position.set(x, heightAt(x, z) + 1, z);
+      g.position.set(x, groundHeight(x, z) + 1, z);
       this.marker = g;
       this.scene.add(g);
     }
@@ -24233,7 +25157,7 @@ void main() {
     }
     _updateCamera(dt) {
       const p = this.physics;
-      const y = heightAt(p.x, p.z);
+      const y = groundHeight(p.x, p.z);
       const fx = Math.sin(p.yaw);
       const fz = Math.cos(p.yaw);
       const cam = this.camera;
@@ -24257,7 +25181,7 @@ void main() {
         const h = 7.2;
         const tx = p.x - fx * dist;
         const tz = p.z - fz * dist;
-        const targetY = heightAt(tx, tz) + h;
+        const targetY = groundHeight(tx, tz) + h;
         cam.position.x += (tx - cam.position.x) * Math.min(1, dt * 4);
         cam.position.z += (tz - cam.position.z) * Math.min(1, dt * 4);
         cam.position.y += (targetY - cam.position.y) * Math.min(1, dt * 3);
@@ -24271,12 +25195,19 @@ void main() {
     // -------------------------------------------------------------------------
     _loop() {
       requestAnimationFrame(() => this._loop());
-      const dt = Math.min(0.05, this.clock.getDelta());
+      const raw = Math.min(0.1, this.clock.getDelta());
       if (!this.ready) return;
-      this.time += dt;
       if (this.state === "playing" && !this.paused) {
-        this._update(dt);
-      } else if (this.state === "playing" && this.paused) {
+        this.acc = (this.acc || 0) + raw;
+        const STEP = 1 / 60;
+        let steps = 0;
+        while (this.acc >= STEP && steps < 5) {
+          this.time += STEP;
+          this._update(STEP);
+          this.acc -= STEP;
+          steps++;
+        }
+        if (steps === 5) this.acc = 0;
       }
       this.renderer.render(this.scene, this.camera);
     }
@@ -24301,7 +25232,7 @@ void main() {
       }
       const surface = this.weather.surface;
       p.update(dt, inp, this.world, surface);
-      const y = heightAt(p.x, p.z);
+      const y = groundHeight(p.x, p.z);
       this.truckMesh.position.set(p.x, y + p.bob * 0.2, p.z);
       this.truckMesh.rotation.y = p.yaw;
       this.truckMesh.rotation.x = p.pitch * 0.4;
@@ -24311,20 +25242,17 @@ void main() {
       for (const w of wheels) w.rotation.x += spin;
       for (const w of this.truckMesh.userData.steerWheels) w.rotation.y = p.steer;
       if (this.truckMesh.userData.steerWheel) this.truckMesh.userData.steerWheel.rotation.z = -p.steer * 6;
-      const lit = this.lightsOn || this.weather.isNight;
-      this.headlights.forEach((h) => h.intensity = lit ? 6 : 0);
-      this.truckMesh.userData.lightMat.emissiveIntensity = lit ? 3 : 0.6;
-      this.truckMesh.userData.brakeMat.emissiveIntensity = p.brake > 0.1 || inp.handbrake ? 3 : 0.15;
-      this.truckMesh.userData.tailMat.emissiveIntensity = lit ? 2.5 : 0.3;
+      this._updateLights(dt, p);
       if (p.trailer && this.trailerMesh) {
         const hitchX = p.x - Math.sin(p.yaw) * 0.6;
         const hitchZ = p.z - Math.cos(p.yaw) * 0.6;
         const ty = p.yaw + p.trailerAngle;
-        this.trailerMesh.position.set(hitchX, heightAt(hitchX, hitchZ) + 0, hitchZ);
+        this.trailerMesh.position.set(hitchX, groundHeight(hitchX, hitchZ) + 0, hitchZ);
         this.trailerMesh.rotation.y = ty;
         for (const w of this.trailerMesh.userData.wheels) w.rotation.x += spin;
       }
       this.weather.update(dt, new Vector3(p.x, y, p.z));
+      this.traffic.speedFactor = this.weather.speedFactor;
       this.traffic.update(dt, p);
       this.audio.updateEngine(p.rpm, p.throttle, p.kmh, this.camMode === "cockpit" || this.camMode === "passenger");
       this.audio.setRain(this.weather.def.rain || 0);
@@ -24338,6 +25266,11 @@ void main() {
       this._updateObjective(dt);
       if (this.convoy) this._updateConvoy(dt);
       this._updateCamera(dt);
+      this._updateMirrors();
+      if (this.indicator) {
+        if (this.indicator.left && p.steer < -0.12) this.indicator.left = false;
+        if (this.indicator.right && p.steer > 0.12) this.indicator.right = false;
+      }
       this.ui.updateHud(dt);
       this.autosaveTimer += dt;
       if (this.autosaveTimer > 30) {
@@ -24478,7 +25411,7 @@ void main() {
           c.mesh.position.x += dx / dist * speed * dt;
           c.mesh.position.z += dz / dist * speed * dt;
         }
-        c.mesh.position.y = heightAt(c.mesh.position.x, c.mesh.position.z);
+        c.mesh.position.y = groundHeight(c.mesh.position.x, c.mesh.position.z);
         c.mesh.rotation.y = Math.atan2(dx, dz);
       }
     }

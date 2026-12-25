@@ -2,7 +2,7 @@
 export const GAME = {
   title: 'ROAD KING',
   subtitle: 'Ultimate Truck Simulator',
-  version: '0.9.0-web',
+  version: '2.0.0-web',
   saveKey: 'roadking_save_v1',
   worldSize: 30000, // metres, centred on origin
 };
