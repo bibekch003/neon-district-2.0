@@ -139,12 +139,20 @@ h1{font-size:clamp(32px,7vw,60px);line-height:.95;letter-spacing:-.03em;margin:1
   </div>
 </div>
 
+<div id="pause" class="overlay hidden">
+  <div class="card">
+    <div class="eyebrow">Paused</div>
+    <h1>PAUSED</h1>
+    <div class="row" style="margin-top:16px"><button class="btn" id="resumeBtn">RESUME</button></div>
+  </div>
+</div>
+
 <div id="start" class="overlay">
   <div class="card">
     <div class="eyebrow">Single-file open-world sandbox</div>
     <h1>NEON<br>DISTRICT</h1>
     <p class="lede">The city never sleeps.</p>
-    <p class="sub">Drive, fly, shoot, outrun the police. 17 vehicle types, 100 pedestrians, 30 traffic cars, timed missions, a radio you can change.</p>
+    <p class="sub">Drive, fly, shoot, outrun the police. 26 vehicle types, 170 pedestrians, 44 traffic cars, timed missions, a radio you can change.</p>
     <div class="row" style="margin:16px 0 8px">
       <button class="btn" id="playBtn">PLAY</button>
     </div>
@@ -279,13 +287,16 @@ function updateSky(dt) {
 
   nightAmount = 1 - day;
 
-  sun.position.set(Math.cos(ang) * 110, 70 + Math.max(0, elev) * 95, 60);
+  /* the shadow camera is small, so the sun rig follows the player */
+  sun.position.set(player.x + Math.cos(ang) * 110, 70 + Math.max(0, elev) * 95, player.z + 60);
+  sun.target.position.set(player.x, 0, player.z);
+  sun.target.updateMatrixWorld();
   sun.intensity = 0.15 + day * 2.4;
   sun.color.setHSL(0.1, 0.55, 0.62 + dusk * 0.15);
   hemi.intensity = 0.45 + day * 1.0;
   fill.intensity = 0.15 + day * 0.35;
 
-  sunDisc.position.set(Math.cos(ang) * 620, elev * 620, 300);
+  sunDisc.position.set(player.x + Math.cos(ang) * 620, elev * 620, player.z + 300);
   sunDisc.visible = elev > -0.1;
   (sunDisc.material).color.setHSL(0.11, 0.9, 0.55 + dusk * 0.25);
 
@@ -381,6 +392,7 @@ function buildCity() {
         const water = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.8, 0.12, 16), new THREE.MeshStandardMaterial({ color: 0x3f9fd4, roughness: 0.2, metalness: 0.4 }));
         water.position.set(cx, 0.86, cz);
         cityGroup.add(water);
+        buildings.push({ x0: cx - 3.6, x1: cx + 3.6, z0: cz - 3.6, z1: cz + 3.6, h: 1 });   // the fountain blocks walking
       } else {
         /* 2x2 building slots */
         const cell = BLOCK / 2 - 3.5;
@@ -805,6 +817,12 @@ document.addEventListener('keydown', (e) => {
   if (['Space', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
 });
 document.addEventListener('keyup', (e) => { keys[e.code] = false; });
+/* never leave a key or the mouse "stuck" after alt-tab */
+window.addEventListener('blur', () => {
+  for (const k in keys) keys[k] = false;
+  mouseDown = false; dragging = false;
+  btnFlyUp = false; btnFlyDown = false;
+});
 
 canvas.addEventListener('pointerdown', (e) => {
   mouseDown = true; dragging = true; dragMoved = 0; lastX = e.clientX; lastY = e.clientY;
@@ -981,7 +999,11 @@ function fire() {
     while (o && !(o.userData && (o.userData.ped || o.userData.car || o.userData.police))) o = o.parent;
     if (o?.userData.ped) killPed(o.userData.ped);
     else if (o?.userData.police) { o.userData.police.hp -= w.damage; }
-    else if (o?.userData.car) { o.userData.car.hp = (o.userData.car.hp ?? 100) - w.damage; }
+    else if (o?.userData.car) {
+      const c = o.userData.car;
+      c.hp = (c.hp ?? 100) - w.damage;
+      if (c.hp <= 0) wreckCar(c);
+    }
   }
 }
 
@@ -992,6 +1014,19 @@ function addTracer(a, b) {
   scene.add(line);
   tracers.push({ line, life: 0.12 });
   muzzle.position.copy(a); muzzle.visible = true;
+}
+
+function wreckCar(car) {
+  if (car.wrecked) return;
+  car.wrecked = true;
+  car.speed = 0;
+  car.mesh.visible = false;
+  for (let i = 0; i < 6; i++) {
+    spawnPuff(car.x + rnd(-1, 1), 0.6 + Math.random() * 0.8, car.z + rnd(-1, 1), i % 2 ? 0xff8a4d : 0x555555, 1.4, 1.1, 1.4);
+  }
+  AudioSys.hit();
+  addWanted(1);
+  if (player.inCar === car) exitCar();
 }
 
 function killPed(ped) {
@@ -1068,6 +1103,8 @@ function updatePolice(dt, time) {
     c.speed += ((16 + wanted * 1.6) - c.speed) * Math.min(1, dt * 1.5);
     c.x += Math.sin(c.heading) * c.speed * dt;
     c.z += Math.cos(c.heading) * c.speed * dt;
+    const fixed = resolve(c.x, c.z, 1.5);
+    if (fixed.x !== c.x || fixed.z !== c.z) { c.speed *= 0.5; c.x = fixed.x; c.z = fixed.z; }
     c.mesh.position.set(c.x, 0, c.z);
     c.mesh.rotation.y = c.heading;
 
@@ -1109,6 +1146,7 @@ for (const def of CHECKPOINTS) {
   cpMarkers.push(g);
 }
 let activeMission = null;   // { def, step, timeLeft }
+let missionBlocked = null;  // {x,z} — must walk away from here before another mission can start
 let missionTargetMesh = null;
 let eliminationTarget = null;   // a ped marked as the target
 
@@ -1117,9 +1155,21 @@ function startMission(def) {
   showMissionTarget(def.points[0].x, def.points[0].z);
   toast('Mission started — ' + def.name);
   AudioSys.beep(660, 0.2, 0.08);
-  if (def.kind === 'elimination') {
-    const p = peds.find((x) => !x.dead);
-    if (p) { eliminationTarget = p; p.mesh.userData.target = true; p.mesh.scale.setScalar(1.4); }
+  if (def.kind === 'elimination' && def.target) {
+    let best = null, bd = Infinity;
+    for (const p of peds) {
+      if (p.dead) continue;
+      const d = (p.mesh.position.x - def.target.x) ** 2 + (p.mesh.position.z - def.target.z) ** 2;
+      if (d < bd) { bd = d; best = p; }
+    }
+    if (best) {
+      eliminationTarget = best;
+      best.mesh.userData.target = true;
+      best.mesh.scale.setScalar(1.45);
+      best.from = { x: def.target.x, z: def.target.z };
+      best.to = { x: def.target.x + 6, z: def.target.z };
+      best.t = 0;
+    }
   }
 }
 function showMissionTarget(x, z) {
@@ -1136,13 +1186,20 @@ function endMission(ok) {
   const def = activeMission.def;
   activeMission = null;
   if (missionTargetMesh) missionTargetMesh.visible = false;
+  const idx = CHECKPOINTS.indexOf(def);
+  if (idx >= 0) cpMarkers[idx].visible = true;      // the checkpoint comes back so it can be replayed
+  missionBlocked = { x: player.x, z: player.z };    // do not restart until the player walks away
   if (ok) { money += def.reward; updateMoney(); toast('Mission complete  +$' + def.reward); AudioSys.chime(); }
   else toast('Mission failed — ' + def.name);
-  if (eliminationTarget) { eliminationTarget.mesh.scale.setScalar(1); eliminationTarget = null; }
+  if (eliminationTarget) { eliminationTarget.mesh.scale.setScalar(1); eliminationTarget.mesh.userData.target = false; eliminationTarget = null; }
 }
 
 function updateMissions(dt) {
   if (!activeMission) {
+    if (missionBlocked) {
+      if (Math.hypot(player.x - missionBlocked.x, player.z - missionBlocked.z) < 7) return;
+      missionBlocked = null;
+    }
     for (let i = 0; i < CHECKPOINTS.length; i++) {
       const def = CHECKPOINTS[i], m = cpMarkers[i];
       if (!m.visible) continue;
@@ -1191,8 +1248,8 @@ function updateStars() {
 let lastDamageAt = -100;
 
 function damagePlayer(dmg) {
-  if (dmg > 0.5) {
-    lastDamageAt = gameTime;
+  if (dmg > 0) lastDamageAt = gameTime;
+  if (dmg > 3) {
     const f = document.getElementById('flash');
     f.classList.add('on');
     setTimeout(() => f.classList.remove('on'), 120);
@@ -1258,9 +1315,10 @@ function drawMinimap() {
   mctx.closePath(); mctx.fill();
   mctx.restore();
 
-  mctx.fillStyle = 'rgba(159,176,194,.85)';
-  mctx.font = '600 9px monospace'; mctx.textAlign = 'center';
-  mctx.fillText('N', w / 2, 12);
+  mctx.fillStyle = 'rgba(159,176,194,.9)';
+  mctx.font = '600 9px monospace'; mctx.textAlign = 'center'; mctx.textBaseline = 'middle';
+  const na = player.yaw - Math.PI;
+  mctx.fillText('N', w / 2 + Math.sin(na) * (w / 2 - 11), h / 2 - Math.cos(na) * (h / 2 - 11));
 }
 
 /* full-screen map */
@@ -1337,7 +1395,7 @@ let nearCar = null;
 function nearestCar() {
   let best = 4.2 * 4.2, near = null;
   for (const c of cars) {
-    if (c.npc) continue;
+    if (c.npc || c.wrecked) continue;
     const d2 = (c.x - player.x) ** 2 + (c.z - player.z) ** 2;
     if (d2 < best) { best = d2; near = c; }
   }
@@ -1581,15 +1639,23 @@ bindButton('btnCar', () => toggleCar());
 
 $('bigMap').addEventListener('click', () => { if (bigMapOpen) toggleBigMap(); });
 
+function togglePause() {
+  if (!started) return;
+  paused = !paused;
+  document.getElementById('pause').classList.toggle('hidden', !paused);
+}
+
 document.addEventListener('keydown', (e) => {
-  if (e.code === 'KeyM' && started) toggleBigMap();
+  if (e.code === 'Escape' && started) { togglePause(); return; }
+  if (e.code === 'KeyM' && started && !paused) toggleBigMap();
   if (e.code === 'KeyC' && started) toggleCam();
   if (e.code === 'KeyR' && started) cycleRadio();
   if (e.code === 'Digit1' && started) selectWeapon('pistol');
   if (e.code === 'Digit2' && started) selectWeapon('rifle');
   if ((e.code === 'KeyE' || e.code === 'KeyF') && started && !e.repeat) toggleCar();
-  if (e.code === 'Escape' && bigMapOpen) toggleBigMap();
 });
+
+$('resumeBtn')?.addEventListener('click', () => { paused = false; document.getElementById('pause').classList.add('hidden'); });
 
 $('playBtn').addEventListener('click', () => {
   started = true;
@@ -1607,6 +1673,10 @@ let frames = 0;
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.08);
+
+  /* pause and the full-screen map freeze the whole simulation (sky and timers too) */
+  if (started && paused) { composer.render(); return; }
+
   gameTime += dt;
   updateSky(dt);
   updatePuffs(dt);
@@ -1648,11 +1718,6 @@ function animate() {
   else if (near) { promptEl.textContent = 'F — get in the car'; promptEl.classList.add('on'); }
   else promptEl.classList.remove('on');
 
-  if (keys.KeyF && !fPressed) {
-    fPressed = true;
-    toggleCar();
-  }
-  if (!keys.KeyF) fPressed = false;
 
   /* --- world --- */
   if (player.health < 100 && gameTime - lastDamageAt > 6) {
@@ -1672,6 +1737,7 @@ function animate() {
       p.mesh.visible = !p.dead && (dx * dx + dz * dz) < 90 * 90;
     }
     for (const c of cars) {
+      if (c.wrecked) continue;
       const dx = c.x - player.x, dz = c.z - player.z;
       c.mesh.visible = (dx * dx + dz * dz) < 220 * 220;
     }
@@ -1680,7 +1746,7 @@ function animate() {
   updatePolice(dt, gameTime);
   updateMissions(dt);
   AudioSys.updateRadio();
-  if (mouseDown && WEAPONS[weapon].auto) fire();
+  if (mouseDown && dragMoved < 6 && WEAPONS[weapon].auto) fire();
   fireCooldown = Math.max(0, fireCooldown - dt);
 
   /* tracers / muzzle flash */
@@ -1720,6 +1786,9 @@ window.__game = {
   get activeMission() { return activeMission; },
   fire, addWanted, clearWanted, selectWeapon, toggleBigMap, toggleCam, cycleRadio, nextMission,
   teleport(x, z) { player.x = x; player.z = z; },
+  damage: damagePlayer,
+  get eliminationTarget() { return eliminationTarget; },
+  radioLabel: () => AudioSys.radioLabel(),
   get bigMapOpen() { return bigMapOpen; },
   setDay(v) { dayTime = v; },
   get weapon() { return weapon; },
