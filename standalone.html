@@ -936,6 +936,9 @@ function updateMissions(dt) {
   a.timeLeft -= dt;
   if (a.timeLeft <= 0) { endMission(false); return; }
 
+  /* elimination: the mission ends when the marked target goes down */
+  if (a.def.kind === 'elimination' && eliminationTarget && eliminationTarget.dead) { endMission(true); return; }
+
   const p = a.def.points[a.step];
   if (Math.hypot(player.x - p.x, player.z - p.z) < 4.5) {
     a.step++;
