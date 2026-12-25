@@ -216,6 +216,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import RAPIER from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/rapier.es.js';
 
 /* =====================================================================
    CONSTANTS
@@ -1206,6 +1207,392 @@ function updatePeds(dt, time) {
     ped.limbs.armL.rotation.x = -sw * 0.8; ped.limbs.armR.rotation.x = sw * 0.8;
   }
 }
+/* =====================================================================
+   PHYSICS — Rapier world manager + chunk streaming
+   ---------------------------------------------------------------------
+   1. fixed-timestep accumulator (world.step is decoupled from rAF)
+   2. spatial chunk streaming of static colliders + props (64 m chunks,
+      3x3 active, 5x5 unload = hysteresis, no thrashing on borders)
+   3. distance tiers: near = CCD + full sim, mid = no CCD + sleep,
+      far = rigid body removed (state saved) and restored on return
+   4. no per-frame allocations: scratch Vector3 / Quaternion reused
+   ===================================================================== */
+const PHYS = {
+  FIXED_DT: 1 / 60,          // physics step
+  MAX_FRAME: 0.1,            // clamp so a background tab never causes a spiral of death
+  MAX_SUBSTEPS: 5,           // hard cap on steps per frame
+  CHUNK: 64,                 // chunk size in metres
+  ACTIVE_RADIUS: 1,          // 3x3 chunks get colliders + props
+  UNLOAD_RADIUS: 2,          // 5x5 kept, beyond that unloaded (hysteresis)
+  NEAR: 40,                  // 0-40 m: full dynamic sim + CCD
+  MID: 100,                  // 40-100 m: no CCD, idle bodies put to sleep
+  LINEAR_THRESHOLD: 0.05,    // Rapier sleep thresholds (when the API exists)
+  ANGULAR_THRESHOLD: 0.05,
+  SLEEP_AFTER: 1.5,          // seconds of idleness before body.sleep()
+  GRAVITY: -19.6,
+};
+
+/* scratch objects — reused every frame, never allocated in the loop */
+const _pv = new THREE.Vector3();
+const _pq = new THREE.Quaternion();
+const _pt = { x: 0, y: 0, z: 0 };
+const _pr = { x: 0, y: 0, z: 0, w: 1 };
+
+class PhysicsWorldManager {
+  constructor(RAPIER, world) {
+    this.R = RAPIER;
+    this.world = world;
+    this.dynamics = new Map();      // id -> entry
+    this.statics = new Map();       // chunkKey -> [{body, col}]
+    this.nextId = 1;
+    this.acc = 0;
+    this.alpha = 0;
+    this.stepsLastFrame = 0;
+    this.stats = { bodies: 0, awake: 0, asleep: 0, unloaded: 0, ccd: 0, chunks: 0 };
+
+    /* kinematic bodies that push props around */
+    this.playerBody = null;
+    this.carBody = null;
+  }
+
+  /* ---------------- static geometry ---------------- */
+  addStaticBox(cx, cy, cz, hx, hy, hz) {
+    const body = this.world.createRigidBody(this.R.RigidBodyDesc.fixed().setTranslation(cx, cy, cz));
+    const col = this.world.createCollider(this.R.ColliderDesc.cuboid(hx, hy, hz).setFriction(0.9), body);
+    return { body, col };
+  }
+
+  removeStatic(handle) {
+    if (!handle) return;
+    this.world.removeRigidBody(handle.body);   // also frees the collider + WASM memory
+  }
+
+  /* ---------------- dynamic props ---------------- */
+  addDynamic(mesh, shape, x, y, z) {
+    const R = this.R;
+    const desc = R.RigidBodyDesc.dynamic()
+      .setTranslation(x, y, z)
+      .setLinearDamping(0.15)
+      .setAngularDamping(0.5)
+      .setCcdEnabled(true);
+    const body = this.world.createRigidBody(desc);
+
+    let cd;
+    if (shape.type === 'cylinder') cd = R.ColliderDesc.cylinder(shape.halfHeight, shape.radius);
+    else cd = R.ColliderDesc.cuboid(shape.half[0], shape.half[1], shape.half[2]);
+    cd.setFriction(0.85).setRestitution(0.12).setDensity(1.2);
+    const collider = this.world.createCollider(cd, body);
+
+    /* sleep thresholds — feature-detected (not present in every Rapier build) */
+    if (typeof body.setLinearThreshold === 'function') body.setLinearThreshold(PHYS.LINEAR_THRESHOLD);
+    if (typeof body.setAngularThreshold === 'function') body.setAngularThreshold(PHYS.ANGULAR_THRESHOLD);
+
+    const t = body.translation(), r = body.rotation();
+    const entry = {
+      id: this.nextId++,
+      mesh, body, collider, shape,
+      prevPos: new THREE.Vector3(t.x, t.y, t.z),
+      curPos: new THREE.Vector3(t.x, t.y, t.z),
+      prevRot: new THREE.Quaternion(r.x, r.y, r.z, r.w),
+      curRot: new THREE.Quaternion(r.x, r.y, r.z, r.w),
+      saved: null,
+      unloaded: false,
+      ccd: true,
+      tier: 'near',
+      idle: 0,
+    };
+    this.dynamics.set(entry.id, entry);
+    return entry;
+  }
+
+  /** Remove a rigid body from the world but remember where it was. */
+  unload(entry) {
+    if (entry.unloaded) return;
+    const t = entry.curPos, r = entry.curRot;
+    entry.saved = { x: t.x, y: t.y, z: t.z, qx: r.x, qy: r.y, qz: r.z, qw: r.w };
+    this.world.removeRigidBody(entry.body);      // frees the body + collider (WASM memory)
+    entry.body = null;
+    entry.collider = null;
+    entry.unloaded = true;
+    entry.mesh.visible = false;
+  }
+
+  /** Re-create the rigid body at its saved transform. */
+  restore(entry) {
+    if (!entry.unloaded || !entry.saved) return;
+    const R = this.R, s = entry.saved;
+    const body = this.world.createRigidBody(
+      R.RigidBodyDesc.dynamic()
+        .setTranslation(s.x, s.y, s.z)
+        .setRotation({ x: s.qx, y: s.qy, z: s.qz, w: s.qw })
+        .setLinearDamping(0.15).setAngularDamping(0.5)
+        .setCcdEnabled(entry.tier === 'near'),
+    );
+    let cd;
+    if (entry.shape.type === 'cylinder') cd = R.ColliderDesc.cylinder(entry.shape.halfHeight, entry.shape.radius);
+    else cd = R.ColliderDesc.cuboid(entry.shape.half[0], entry.shape.half[1], entry.shape.half[2]);
+    cd.setFriction(0.85).setRestitution(0.12).setDensity(1.2);
+    entry.body = body;
+    entry.collider = this.world.createCollider(cd, body);
+    if (typeof body.setLinearThreshold === 'function') body.setLinearThreshold(PHYS.LINEAR_THRESHOLD);
+    if (typeof body.setAngularThreshold === 'function') body.setAngularThreshold(PHYS.ANGULAR_THRESHOLD);
+    entry.prevPos.set(s.x, s.y, s.z); entry.curPos.set(s.x, s.y, s.z);
+    entry.prevRot.set(s.qx, s.qy, s.qz, s.qw); entry.curRot.set(s.qx, s.qy, s.qz, s.qw);
+    entry.unloaded = false;
+    entry.mesh.visible = true;
+    entry.saved = null;
+  }
+
+  removeDynamic(entry) {
+    if (entry.body) this.world.removeRigidBody(entry.body);
+    this.dynamics.delete(entry.id);
+  }
+
+  /* ---------------- kinematic pushers ---------------- */
+  createKinematics() {
+    const R = this.R;
+    this.playerBody = this.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(0, 1, 0));
+    this.world.createCollider(R.ColliderDesc.capsule(0.55, 0.35), this.playerBody);
+
+    this.carBody = this.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -50, 0));
+    this.world.createCollider(R.ColliderDesc.cuboid(1.1, 0.8, 2.2), this.carBody);
+  }
+
+  /* ---------------- fixed-timestep step + interpolation ---------------- */
+  tick(dt, player) {
+    /* kinematic pushers follow the game objects */
+    if (this.playerBody) {
+      this.playerBody.setNextKinematicTranslation({ x: player.x, y: player.y + 0.95, z: player.z });
+    }
+    if (this.carBody) {
+      if (player.inCar) {
+        const c = player.inCar;
+        _pq.setFromAxisAngle(UP, c.heading);
+        this.carBody.setNextKinematicTranslation({ x: c.x, y: (c.y || 0) + 0.9, z: c.z });
+        this.carBody.setNextKinematicRotation({ x: _pq.x, y: _pq.y, z: _pq.z, w: _pq.w });
+      } else {
+        this.carBody.setNextKinematicTranslation({ x: 0, y: -50, z: 0 });
+      }
+    }
+
+    /* a sleeping body is not woken by a kinematic body sliding into it, so
+       wake props near the player / car whenever they are moving */
+    const moving = this._lastPx !== undefined &&
+      (Math.abs(player.x - this._lastPx) + Math.abs(player.z - this._lastPz) > 0.01 || !!player.inCar);
+    if (moving) {
+      for (const e of this.dynamics.values()) {
+        if (e.unloaded || !e.body || !e.body.isSleeping()) continue;
+        const dx = e.curPos.x - player.x, dz = e.curPos.z - player.z;
+        if (dx * dx + dz * dz < 49) e.body.wakeUp();
+      }
+    }
+    this._lastPx = player.x;
+    this._lastPz = player.z;
+
+    /* fixed-timestep accumulator with a frame-time clamp */
+    this.acc += Math.min(dt, PHYS.MAX_FRAME);
+    let steps = 0;
+    while (this.acc >= PHYS.FIXED_DT && steps < PHYS.MAX_SUBSTEPS) {
+      for (const e of this.dynamics.values()) {
+        if (e.unloaded) continue;
+        e.prevPos.copy(e.curPos);
+        e.prevRot.copy(e.curRot);
+      }
+      this.world.step();
+      for (const e of this.dynamics.values()) {
+        if (e.unloaded || !e.body) continue;
+        const t = e.body.translation(), r = e.body.rotation();
+        e.curPos.set(t.x, t.y, t.z);
+        e.curRot.set(r.x, r.y, r.z, r.w);
+      }
+      this.acc -= PHYS.FIXED_DT;
+      steps++;
+    }
+    /* if we hit the substep cap, drop the backlog instead of spiralling */
+    if (steps === PHYS.MAX_SUBSTEPS) this.acc = 0;
+    this.stepsLastFrame = steps;
+    this.alpha = this.acc / PHYS.FIXED_DT;
+
+    this.updateTiers(dt, player.x, player.z);
+    this.syncMeshes();
+  }
+
+  /** Distance-based tiering: near (CCD), mid (sleep), far (unload). */
+  updateTiers(dt, px, pz) {
+    const near2 = PHYS.NEAR * PHYS.NEAR, mid2 = PHYS.MID * PHYS.MID;
+    for (const e of this.dynamics.values()) {
+      const dx = (e.unloaded ? e.saved.x : e.curPos.x) - px;
+      const dz = (e.unloaded ? e.saved.z : e.curPos.z) - pz;
+      const d2 = dx * dx + dz * dz;
+
+      if (d2 < near2) {
+        if (e.unloaded) this.restore(e);
+        if (!e.ccd && e.body) { e.body.enableCcd(true); e.ccd = true; }
+        e.tier = 'near';
+        e.idle = 0;
+      } else if (d2 < mid2) {
+        if (e.unloaded) this.restore(e);
+        if (e.ccd && e.body) { e.body.enableCcd(false); e.ccd = false; }
+        e.tier = 'mid';
+        if (e.body) {
+          const v = e.body.linvel();
+          if (v.x * v.x + v.y * v.y + v.z * v.z < 0.02) {
+            e.idle += dt;
+            if (e.idle > PHYS.SLEEP_AFTER && !e.body.isSleeping()) e.body.sleep();
+          } else e.idle = 0;
+        }
+      } else {
+        this.unload(e);
+        e.tier = 'far';
+      }
+    }
+  }
+
+  /** Interpolated transform copy to the Three.js meshes. */
+  syncMeshes() {
+    const a = this.alpha;
+    for (const e of this.dynamics.values()) {
+      if (e.unloaded) continue;
+      _pv.lerpVectors(e.prevPos, e.curPos, a);
+      e.mesh.position.copy(_pv);
+      _pq.copy(e.prevRot).slerp(e.curRot, a);
+      e.mesh.quaternion.copy(_pq);
+    }
+  }
+
+  updateStats() {
+    let awake = 0, asleep = 0, unloaded = 0, ccd = 0;
+    for (const e of this.dynamics.values()) {
+      if (e.unloaded) { unloaded++; continue; }
+      if (e.body) { if (e.body.isSleeping()) asleep++; else awake++; }
+      if (e.ccd) ccd++;
+    }
+    this.stats.bodies = this.dynamics.size;
+    this.stats.awake = awake;
+    this.stats.asleep = asleep;
+    this.stats.unloaded = unloaded;
+    this.stats.ccd = ccd;
+    this.stats.chunks = this.streamer ? this.streamer.loaded.size : this.statics.size;
+  }
+}
+
+/* ---------------------------------------------------------------------
+   ChunkStreamer — loads/unloads static colliders + props per 64 m chunk
+   --------------------------------------------------------------------- */
+class ChunkStreamer {
+  constructor(manager, provider, opts = {}) {
+    this.manager = manager;
+    this.provider = provider;                 // (cx, cz) -> { statics: [], dynamics: [] }
+    this.chunkSize = opts.chunkSize ?? PHYS.CHUNK;
+    this.activeRadius = opts.activeRadius ?? PHYS.ACTIVE_RADIUS;
+    this.unloadRadius = opts.unloadRadius ?? PHYS.UNLOAD_RADIUS;
+    this.loaded = new Map();                  // key -> { statics, dynamics }
+    this.lastCx = NaN;
+    this.lastCz = NaN;
+  }
+
+  update(px, pz) {
+    const cx = Math.floor(px / this.chunkSize);
+    const cz = Math.floor(pz / this.chunkSize);
+    if (cx === this.lastCx && cz === this.lastCz) return;
+    this.lastCx = cx; this.lastCz = cz;
+
+    /* unload chunks that fell outside the larger unload radius */
+    for (const [key, chunk] of this.loaded) {
+      const [kx, kz] = key.split(':').map(Number);
+      if (Math.max(Math.abs(kx - cx), Math.abs(kz - cz)) > this.unloadRadius) {
+        for (const s of chunk.statics) this.manager.removeStatic(s);
+        for (const d of chunk.dynamics) this.manager.removeDynamic(d);
+        this.loaded.delete(key);
+      }
+    }
+
+    /* load the 3x3 (activeRadius) block around the player */
+    const r = this.activeRadius;
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const kx = cx + dx, kz = cz + dz, key = kx + ':' + kz;
+        if (this.loaded.has(key)) continue;
+        const built = this.provider(kx, kz);
+        this.loaded.set(key, built);
+      }
+    }
+  }
+}
+
+/* ---------------------------------------------------------------------
+   wiring the streamer to the city
+   --------------------------------------------------------------------- */
+let physics = null;         // PhysicsWorldManager | null (async init)
+
+function initPhysics() {
+  return RAPIER.init().then(() => {
+    const world = new RAPIER.World({ x: 0, y: PHYS.GRAVITY, z: 0 });
+    world.timestep = PHYS.FIXED_DT;
+    const mgr = new PhysicsWorldManager(RAPIER, world);
+
+    /* ground plane */
+    mgr.addStaticBox(0, -1, 0, WORLD_R + 40, 1, WORLD_R + 40);
+    mgr.createKinematics();
+
+    /* buildings bucketed per chunk */
+    const buckets = new Map();
+    for (const b of buildings) {
+      const cx = Math.floor((b.x0 + b.x1) / 2 / PHYS.CHUNK);
+      const cz = Math.floor((b.z0 + b.z1) / 2 / PHYS.CHUNK);
+      const key = cx + ':' + cz;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(b);
+    }
+
+    /* prop materials (shared) */
+    const crateMat = new THREE.MeshStandardMaterial({ color: 0x9a7b4f, roughness: 0.85 });
+    const barrelMat = new THREE.MeshStandardMaterial({ color: 0x2f7fd0, roughness: 0.6, metalness: 0.35 });
+    const crateGeo = new THREE.BoxGeometry(1, 1, 1);
+    const barrelGeo = new THREE.CylinderGeometry(0.42, 0.42, 1.1, 10);
+
+    const provider = (cx, cz) => {
+      const key = cx + ':' + cz;
+      const statics = [];
+      for (const b of buckets.get(key) || []) {
+        statics.push(mgr.addStaticBox(
+          (b.x0 + b.x1) / 2, b.h / 2 + 0.3, (b.z0 + b.z1) / 2,
+          (b.x1 - b.x0) / 2, b.h / 2, (b.z1 - b.z0) / 2,
+        ));
+      }
+
+      /* a few crates and barrels on the pavement of each chunk */
+      const dynamics = [];
+      const n = 2 + (Math.abs(cx * 7 + cz * 13) % 3);
+      for (let i = 0; i < n; i++) {
+        const sx = cx * PHYS.CHUNK + rnd(8, PHYS.CHUNK - 8);
+        const sz = cz * PHYS.CHUNK + rnd(8, PHYS.CHUNK - 8);
+        if (blocked(sx, sz, 1.2)) continue;
+        const isBarrel = (i + cx + cz) % 2 === 0;
+        const mesh = new THREE.Mesh(isBarrel ? barrelGeo : crateGeo, isBarrel ? barrelMat : crateMat);
+        mesh.castShadow = true;
+        scene.add(mesh);
+        const entry = isBarrel
+          ? mgr.addDynamic(mesh, { type: 'cylinder', halfHeight: 0.55, radius: 0.42 }, sx, 1.0, sz)
+          : mgr.addDynamic(mesh, { type: 'box', half: [0.5, 0.5, 0.5] }, sx, 0.9, sz);
+        dynamics.push(entry);
+      }
+      return { statics, dynamics };
+    };
+
+    const streamer = new ChunkStreamer(mgr, provider);
+    mgr.streamer = streamer;
+    physics = mgr;
+    return mgr;
+  });
+}
+
+/* kick off (async — the game runs fine without physics until it lands) */
+initPhysics().then(() => {
+  if (typeof toast === 'function') toast('Physics ready — Rapier streaming online');
+}).catch((err) => {
+  console.warn('[NEON] physics init failed', err);
+});
 /* =====================================================================
    INPUT
    ===================================================================== */
@@ -2437,6 +2824,12 @@ function animate() {
   const mins = Math.floor((gameTime * 6) % 60);
   $('clock').textContent = String(hours).padStart(2, '0') + ':' + String(mins).padStart(2, '0');
 
+  /* ---- Rapier physics: chunk streaming + fixed-timestep step ---- */
+  if (physics) {
+    physics.streamer.update(player.x, player.z);
+    physics.tick(dt, player);
+  }
+
   updateCamera(dt);
   frames++;
   if (frames % 2 === 0) drawMinimap();
@@ -2466,6 +2859,7 @@ window.__game = {
   districtAt,
   setMoney(v) { money = v; updateMoney(); },
   get storyTarget() { return storyTarget(); },
+  get physics() { return physics; },
   get bigMapOpen() { return bigMapOpen; },
   setDay(v) { dayTime = v; },
   get weapon() { return weapon; },
