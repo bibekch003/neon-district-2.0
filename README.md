@@ -4,6 +4,8 @@ An open-world city sandbox built with Three.js, Rapier physics, TypeScript and V
 
 **Play:** https://bibekch003.github.io/neon-district-2.0/
 
+**Single-file version (no build step, Three.js from CDN):** https://bibekch003.github.io/neon-district-2.0/standalone.html
+
 The repository root is the **built game** (served by GitHub Pages). The full source lives in [`app/`](app/).
 
 ## Controls
