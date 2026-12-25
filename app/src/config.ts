@@ -22,13 +22,15 @@ export const PHYS = {
 export const CITY = {
   cell: 58,        // block + road
   block: 44,       // block footprint
-  grid: 2,         // blocks from -grid..grid  => 5 x 5
+  grid: 8,         // blocks from -grid..grid  => 17 x 17  (≈11x the old 5x5 area)
   get roadCenters(): number[] {
     const out: number[] = [];
-    for (let g = -3; g <= 2; g++) out.push((g + 0.5) * this.cell);
+    for (let g = -(this.grid + 1); g <= this.grid; g++) out.push((g + 0.5) * this.cell);
     return out;
   },
-  get radius(): number { return 2.5 * this.cell + 16; },
+  get radius(): number { return (this.grid + 0.5) * this.cell + 16; },
+  /** water starts east of the city, beyond this X */
+  get waterX(): number { return (this.grid + 1.6) * this.cell; },
 } as const;
 
 export const PLAYER = {

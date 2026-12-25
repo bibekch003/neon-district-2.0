@@ -11,8 +11,8 @@ import { PhysicsWorldManager } from './physics/PhysicsWorldManager';
 import { ChunkStreamer } from './physics/ChunkStreamer';
 import { buildCity } from './world/city';
 import { SkySystem } from './world/sky';
-import { addCityProps } from './world/props';
-import { makeCarMesh, VEHICLE_TYPES, VEHICLE_IDS, quatFromYaw, type Car } from './vehicles/vehicles';
+import { VisualStreamer } from './world/visualStreamer';
+import { makeCarMesh, VEHICLE_TYPES, VEHICLE_IDS, LAND_IDS, WATER_IDS, AIR_IDS, quatFromYaw, type Car } from './vehicles/vehicles';
 import { createPeds, updatePeds, makeHuman, PED_LINES } from './ai/pedestrians';
 import { Input } from './core/input';
 import { AudioSystem } from './audio/audio';
@@ -68,7 +68,6 @@ window.addEventListener('resize', () => {
 /* world                                                               */
 /* ------------------------------------------------------------------ */
 const city = buildCity(scene);
-const props = addCityProps(scene, city);
 const sky = new SkySystem(scene, sun, hemi, city.buildingMats, city.lampBulbMat);
 const hud = new Hud();
 const audio = new AudioSystem();
@@ -120,9 +119,9 @@ const blockedAt = (x: number, z: number, r: number): boolean => {
 
 /* parked cars */
 {
-  const types = VEHICLE_IDS;
+  const types = LAND_IDS;
   let placed = 0;
-  for (let attempt = 0; attempt < 80 && placed < 14; attempt++) {
+  for (let attempt = 0; attempt < 400 && placed < 26; attempt++) {
     const road = city.roadCenters[(Math.random() * city.roadCenters.length) | 0];
     const along = (Math.random() * 2 - 1) * (city.radius - 20);
     const side = Math.random() < 0.5 ? -1 : 1;
@@ -148,7 +147,7 @@ const npcCars: Car[] = [];
     let x: number, z: number, heading: number;
     if (axis === 'x') { x = along; z = road + dir * 3.2; heading = dir > 0 ? Math.PI / 2 : -Math.PI / 2; }
     else { z = along; x = road - dir * 3.2; heading = dir > 0 ? 0 : Math.PI; }
-    const car = addCar(x, z, heading, VEHICLE_IDS[i % VEHICLE_IDS.length], true);
+    const car = addCar(x, z, heading, LAND_IDS[i % LAND_IDS.length], true);
     car.axis = axis; car.dir = dir; car.road = road; car.cruise = 7 + Math.random() * 5;
     car.speed = car.cruise;
     npcCars.push(car);
@@ -156,6 +155,43 @@ const npcCars: Car[] = [];
 }
 
 const peds = createPeds(scene, 1);
+
+/* ---------- waterfront: water plane + boats ---------- */
+let visualStreamer: VisualStreamer | null = null;
+{
+  const waterGeo = new THREE.PlaneGeometry(900, 2600);
+  const waterMat = new THREE.MeshStandardMaterial({ color: 0x1c4a66, roughness: 0.25, metalness: 0.4 });
+  const water = new THREE.Mesh(waterGeo, waterMat);
+  water.rotation.x = -Math.PI / 2;
+  water.position.set(CITY.waterX + 450, -0.35, 0);
+  scene.add(water);
+
+  // quay wall along the shore
+  const quay = new THREE.Mesh(new THREE.BoxGeometry(6, 1.4, 2600), new THREE.MeshStandardMaterial({ color: 0x5b6470, roughness: 0.9 }));
+  quay.position.set(CITY.waterX + 2, 0.2, 0);
+  scene.add(quay);
+
+  // boats
+  const boatTypes = WATER_IDS;
+  for (let i = 0; i < 9; i++) {
+    const t = boatTypes[i % boatTypes.length];
+    const bz = -400 + i * 95 + Math.random() * 30;
+    const bx = i < 3 ? CITY.waterX + 6 : CITY.waterX + 25 + (i % 3) * 30;
+    const car = addCar(bx, bz, Math.random() * Math.PI * 2, t, false);
+    car.y = 0.15;
+    car.mesh.position.y = 0.15;
+  }
+
+  // airfield strip + aircraft
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(24, 0.06, 300), new THREE.MeshStandardMaterial({ color: 0x2a3038, roughness: 0.9 }));
+  strip.position.set(CITY.waterX - 40, 0.03, 0);
+  scene.add(strip);
+  const airTypes = AIR_IDS;
+  for (let i = 0; i < airTypes.length; i++) {
+    const car = addCar(CITY.waterX - 46 + i * 14, -60 + i * 55, Math.PI, airTypes[i], false);
+    car.y = 0;
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /* physics (Rapier)                                                    */
@@ -178,7 +214,12 @@ async function initPhysics(): Promise<void> {
 
   /* ground */
   const groundBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-  world.createCollider(RAPIER.ColliderDesc.cuboid(320, 0.5, 320).setTranslation(0, -0.5, 0), groundBody);
+  const landSpan = (CITY.grid * 2 + 4) * CITY.cell;
+  const gx0 = -landSpan / 2, gx1 = CITY.waterX;
+  world.createCollider(
+    RAPIER.ColliderDesc.cuboid((gx1 - gx0) / 2, 0.5, landSpan / 2).setTranslation((gx0 + gx1) / 2, -0.5, 0),
+    groundBody,
+  );
 
   /* buildings streamed per chunk */
   streamer = new ChunkStreamer(world, scene, {
@@ -208,6 +249,7 @@ async function initPhysics(): Promise<void> {
 
   /* cars */
   for (const c of cars) {
+    if (c.type.kind === 'boat' || c.type.kind === 'air') continue;   // driven directly
     if (c.npc) {
       c.body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(c.x, 0, c.z));
       world.createCollider(
@@ -248,6 +290,7 @@ async function initPhysics(): Promise<void> {
     }, new THREE.Vector3(x, 0.8, z));
   }
 
+  visualStreamer = new VisualStreamer(scene, (cx, cz) => city.buildChunk(cx, cz), 2, 2);
   physReady = true;
 }
 
@@ -448,10 +491,13 @@ function enterCar(car: Car): void {
 function exitCar(): void {
   const c = player.inCar;
   if (!c) return;
+  if (c.type.kind === 'boat' && c.x > CITY.waterX + 14) { hud.toast('Sail closer to the shore to get out'); return; }
+  if (c.type.kind === 'air' && (c.y ?? 0) > 4) { hud.toast('Land first'); return; }
   player.inCar = null;
   player.x = c.x + Math.cos(c.heading) * 2.6;
   player.z = c.z - Math.sin(c.heading) * 2.6;
   player.y = 0;
+  if (c.type.kind === 'boat') { player.x = CITY.waterX - 6; }
   playerMesh.group.visible = true;
   if (playerBody) playerBody.setTranslation({ x: player.x, y: PLAYER_REST + 0.05, z: player.z }, true);
   if (playerCollider) playerCollider.setEnabled(true);
@@ -503,7 +549,14 @@ function animate(): void {
   }
 
   sky.update(dt, camera.position);
-  props.update(gameTime);
+  // traffic lights cycle together: 8 s green, 1.5 s amber, rest red
+  {
+    const phase = gameTime % 15.5;
+    city.traffic.green.emissiveIntensity = phase < 8 ? 2.4 : 0.05;
+    city.traffic.amber.emissiveIntensity = phase >= 8 && phase < 9.5 ? 2.6 : 0.05;
+    city.traffic.red.emissiveIntensity = phase >= 9.5 ? 2.4 : 0.05;
+  }
+  if (visualStreamer) visualStreamer.update(_tv);
   audio.setRain(sky.wetnessLevel);
   hud.setClock(sky.timeOfDay, sky.weather);
 
@@ -587,7 +640,26 @@ function animate(): void {
       car.heading += steerSmoothed * dt * car.type.steerRate * grip * Math.sign(car.speed);
     }
 
-    if (car.body) {
+    if (car.type.kind === 'boat' || car.type.kind === 'air') {
+      /* boats and aircraft move directly (no rigid body) */
+      const fwX = Math.sin(car.heading), fwZ = Math.cos(car.heading);
+      car.x += fwX * car.speed * dt;
+      car.z += fwZ * car.speed * dt;
+
+      if (car.type.kind === 'air') {
+        if (input.keys.Space) car.y = (car.y ?? 0) + 9 * dt;
+        if (input.keys.ShiftLeft || input.keys.ShiftRight) car.y = Math.max(0, (car.y ?? 0) - 9 * dt);
+        car.y = Math.min(140, car.y ?? 0);
+      } else {
+        car.y = 0.15;
+        car.x = Math.max(CITY.waterX + 4, car.x);      // stay off the land
+        car.z = Math.max(-1200, Math.min(1200, car.z));
+      }
+
+      car.mesh.position.set(car.x, car.y ?? 0, car.z);
+      car.mesh.rotation.y = car.heading;
+      player.x = car.x; player.z = car.z; player.y = car.type.kind === 'air' ? (car.y ?? 0) : 0;
+    } else if (car.body) {
       const fwX = Math.sin(car.heading), fwZ = Math.cos(car.heading);
       const lv = car.body.linvel();
       car.body.setLinvel({ x: fwX * car.speed, y: lv.y, z: fwZ * car.speed }, true);
@@ -651,7 +723,7 @@ function animate(): void {
         pt = playerBody.translation();
       }
       player.x = pt.x; player.z = pt.z; player.y = pt.y - PLAYER_REST;
-      player.x = Math.max(-city.radius, Math.min(city.radius, player.x));
+      player.x = Math.max(-city.radius, Math.min(CITY.waterX - 1, player.x));
       player.z = Math.max(-city.radius, Math.min(city.radius, player.z));
       playerMesh.group.position.set(player.x, player.y, player.z);
       playerMesh.group.rotation.y = player.yaw;
@@ -672,12 +744,16 @@ function animate(): void {
 
   /* ---- interaction prompt ---- */
   let near: Car | null = null;
+  let nearScore = Infinity;
   if (!player.inCar) {
-    let best = 4.2 * 4.2;
     for (const c of cars) {
       if (c.npc) continue;
+      const reach = (c.type.kind === 'boat' || c.type.kind === 'air') ? 11 : 4.2;
       const d2 = (c.x - player.x) ** 2 + (c.z - player.z) ** 2;
-      if (d2 < best) { best = d2; near = c; }
+      if (d2 < reach * reach) {
+        const score = d2 / (reach * reach);
+        if (score < nearScore) { nearScore = score; near = c; }
+      }
     }
   }
   if (player.inCar) hud.prompt('F — get out');
@@ -815,10 +891,11 @@ initPhysics().then(() => {
 (window as any).__neon = {
   player, cars, missions, get money() { return money; },
   phys: () => ({ ready: physReady, bodies: mgr ? mgr.size : 0, chunks: streamer ? streamer.stats.loadedChunks : 0, tiers: mgr ? { ...mgr.stats } : null }),
+  visual: () => (visualStreamer ? { ...visualStreamer.stats } : null),
   teleport: (x: number, z: number) => { player.x = x; player.z = z; if (playerBody) playerBody.setTranslation({ x, y: PLAYER_REST + 0.05, z }, true); },
   enter: () => { const c = cars.find((c) => !c.npc); if (c) enterCar(c); },
   exit: exitCar,
   save: () => autosave(),
-  phone, sky,
+  phone, sky, input,
   MISSIONS_BY_ID,
 };

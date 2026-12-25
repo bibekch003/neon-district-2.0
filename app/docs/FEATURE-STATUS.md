@@ -64,3 +64,16 @@ near 1 / mid 7 / far 16 with 16 bodies unloaded and 6 chunks loaded.
 - Sidewalk furniture: benches, bins, hydrants on every block.
 - Neon shop signs on half of the buildings.
 - HUD clock + weather icon driven by the sky system.
+
+## World expansion (v2.3)
+
+- City grid 5x5 -> 17x17 blocks (~11x area, ~980 m across).
+- Visual chunk streaming (VisualStreamer): buildings, crosswalks, traffic lights and
+  benches are built per 64 m chunk and removed when you walk away. Ground, sidewalks,
+  trees and lamps are instanced once.
+- Waterfront east of the city: water plane, quay wall, 9 boats (boat, motorboat,
+  sailboat, ferry, yacht, cargo ship, submarine) you can board and drive.
+- Airfield strip by the shore: helicopter, plane, hot air balloon (Space climbs,
+  Shift descends, land before getting out).
+- 26 vehicle types total (16 land, 7 water, 3 air), all data-driven.
+- Not done: rail (train / metro / tram), district boundaries, landmarks.

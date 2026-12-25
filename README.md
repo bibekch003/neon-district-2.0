@@ -32,7 +32,8 @@ cp -r dist/. ../   # publish the new build to the repo root
 
 ## What's in this build
 
-- Three.js city, Rapier physics with chunk streaming and distance tiers
+- 17 x 17 block city (~11x the old area) with visual + physics chunk streaming
+- 26 vehicle types: land (cars, bikes, buses, trucks, emergency, tractor, rickshaw), water (boats, ferry, yacht, cargo ship, submarine), air (helicopter, plane, balloon)
 - Walk, sprint, jump, third-person camera, click-to-walk
 - Cars (sedan / sports / SUV), traffic, pedestrians, crates
 - Data-driven missions (8 playable), phone with map and job list, save/load
