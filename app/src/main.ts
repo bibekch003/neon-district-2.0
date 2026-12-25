@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 
-import { CITY, PHYS, PLAYER } from './config';
+import { CITY, PHYS, PLAYER, COLLISION, collisionGroups } from './config';
 import { PhysicsWorldManager } from './physics/PhysicsWorldManager';
 import { ChunkStreamer } from './physics/ChunkStreamer';
 import { buildCity } from './world/city';
@@ -15,6 +15,9 @@ import { VisualStreamer } from './world/visualStreamer';
 import { makeCarMesh, VEHICLE_TYPES, VEHICLE_IDS, LAND_IDS, WATER_IDS, AIR_IDS, quatFromYaw, type Car } from './vehicles/vehicles';
 import { createPeds, updatePeds, makeHuman, PED_LINES } from './ai/pedestrians';
 import { Input } from './core/input';
+import { PerfMonitor } from './core/perf';
+import { PostFX } from './core/postfx';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { AudioSystem } from './audio/audio';
 import { Hud, makeMarker } from './ui/hud';
 import { Phone } from './ui/phone';
@@ -58,10 +61,24 @@ const fill = new THREE.DirectionalLight(0x6f8bb0, 0.5);
 fill.position.set(-60, 40, -80);
 scene.add(fill);
 
+/* image-based lighting: a neutral room PMREM gives PBR materials something to reflect */
+{
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = envTex;
+  scene.environmentIntensity = 0.12;
+  pmrem.dispose();
+}
+
+renderer.info.autoReset = false;   // accumulate draw calls across composer passes
+const postfx = new PostFX(renderer, scene, camera);
+const perf = new PerfMonitor(renderer, () => Math.min(window.devicePixelRatio || 1, 1.5));
+
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight, false);
+  postfx.resize(window.innerWidth, window.innerHeight);
 });
 
 /* ------------------------------------------------------------------ */
@@ -197,6 +214,29 @@ let visualStreamer: VisualStreamer | null = null;
 /* physics (Rapier)                                                    */
 /* ------------------------------------------------------------------ */
 let physReady = false;
+const crateEntries: any[] = [];          // destructible crates
+let debrisId = 0;
+const debrisGeo = new THREE.BoxGeometry(0.55, 0.55, 0.55);
+const debrisMat = new THREE.MeshStandardMaterial({ color: 0x9a7b4f, flatShading: true });
+
+/** A crate that takes a hard hit breaks into four smaller physics pieces. */
+function smashCrate(e: any): void {
+  const px = e.curPos.x, py = e.curPos.y, pz = e.curPos.z;
+  mgr.removeDynamic(e.id);
+  scene.remove(e.mesh);
+  for (let k = 0; k < 4; k++) {
+    const m = new THREE.Mesh(debrisGeo, debrisMat);
+    m.castShadow = true;
+    scene.add(m);
+    const d = mgr.addDynamic('debris' + (debrisId++), m, {
+      shape: { kind: 'box', halfExtents: [0.27, 0.27, 0.27] },
+      mass: 4, ccd: true, farBehavior: 'unload', friction: 0.9,
+      collisionGroups: collisionGroups(COLLISION.PROP, COLLISION.WORLD | COLLISION.VEHICLE | COLLISION.PROP | COLLISION.PLAYER),
+    }, new THREE.Vector3(px + (Math.random() - 0.5) * 0.7, py + 0.3, pz + (Math.random() - 0.5) * 0.7));
+    d.body?.setLinvel({ x: (Math.random() - 0.5) * 9, y: 3 + Math.random() * 3, z: (Math.random() - 0.5) * 9 }, true);
+  }
+  audio.chime([180, 120], 0.05);
+}
 let mgr: PhysicsWorldManager;
 let streamer: ChunkStreamer;
 let charCtrl: any;
@@ -217,7 +257,9 @@ async function initPhysics(): Promise<void> {
   const landSpan = (CITY.grid * 2 + 4) * CITY.cell;
   const gx0 = -landSpan / 2, gx1 = CITY.waterX;
   world.createCollider(
-    RAPIER.ColliderDesc.cuboid((gx1 - gx0) / 2, 0.5, landSpan / 2).setTranslation((gx0 + gx1) / 2, -0.5, 0),
+    RAPIER.ColliderDesc.cuboid((gx1 - gx0) / 2, 0.5, landSpan / 2)
+      .setTranslation((gx0 + gx1) / 2, -0.5, 0)
+      .setCollisionGroups(collisionGroups(COLLISION.WORLD, COLLISION.ALL)),
     groundBody,
   );
 
@@ -229,7 +271,8 @@ async function initPhysics(): Promise<void> {
         if (Math.floor(b.cx / PHYS.chunkSize) !== cx || Math.floor(b.cz / PHYS.chunkSize) !== cz) continue;
         colliders.push(RAPIER.ColliderDesc
           .cuboid((b.x1 - b.x0) / 2, b.h / 2, (b.z1 - b.z0) / 2)
-          .setTranslation(b.cx, b.h / 2 + 0.3, b.cz));
+          .setTranslation(b.cx, b.h / 2 + 0.3, b.cz)
+          .setCollisionGroups(collisionGroups(COLLISION.WORLD, COLLISION.ALL)));
       }
       if (!colliders.length) return null;
       return { object: new THREE.Group(), colliders };
@@ -240,7 +283,11 @@ async function initPhysics(): Promise<void> {
   playerBody = world.createRigidBody(
     RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(player.x, PLAYER_REST + 0.05, player.z),
   );
-  playerCollider = world.createCollider(RAPIER.ColliderDesc.capsule(PLAYER.capsuleHalf, PLAYER.capsuleRadius), playerBody);
+  playerCollider = world.createCollider(
+    RAPIER.ColliderDesc.capsule(PLAYER.capsuleHalf, PLAYER.capsuleRadius)
+      .setCollisionGroups(collisionGroups(COLLISION.PLAYER, COLLISION.WORLD | COLLISION.VEHICLE | COLLISION.PROP)),
+    playerBody,
+  );
   charCtrl = world.createCharacterController(PLAYER.skin);
   charCtrl.setApplyImpulsesToDynamicBodies(true);
   charCtrl.enableAutostep(0.45, 0.2, true);
@@ -254,7 +301,9 @@ async function initPhysics(): Promise<void> {
       c.body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(c.x, 0, c.z));
       world.createCollider(
         RAPIER.ColliderDesc.cuboid(c.type.halfExtents[0], c.type.halfExtents[1], c.type.halfExtents[2])
-          .setTranslation(0, c.type.halfExtents[1], 0), c.body);
+          .setTranslation(0, c.type.halfExtents[1], 0)
+          .setCollisionGroups(collisionGroups(COLLISION.VEHICLE, COLLISION.WORLD | COLLISION.VEHICLE | COLLISION.PROP | COLLISION.PLAYER)),
+        c.body);
     } else {
       const entry = mgr.addDynamic('car' + c.id, c.mesh, {
         shape: { kind: 'box', halfExtents: c.type.halfExtents },
@@ -265,6 +314,7 @@ async function initPhysics(): Promise<void> {
         restitution: 0,
         ccd: true,
         farBehavior: 'unload',
+        collisionGroups: collisionGroups(COLLISION.VEHICLE, COLLISION.WORLD | COLLISION.VEHICLE | COLLISION.PROP | COLLISION.PLAYER),
       }, new THREE.Vector3(c.x, 0, c.z), quatFromYaw(c.heading));
       c.entry = entry;
       Object.defineProperty(c, 'body', { get: () => entry.body, configurable: true });
@@ -284,10 +334,12 @@ async function initPhysics(): Promise<void> {
     if (blockedAt(x, z, 1.2)) continue;
     const mesh = new THREE.Mesh(crateGeo, new THREE.MeshStandardMaterial({ color: crateCols[i % 3], flatShading: true }));
     scene.add(mesh);
-    mgr.addDynamic('crate' + i, mesh, {
+    const entry = mgr.addDynamic('crate' + i, mesh, {
       shape: { kind: 'box', halfExtents: [0.5, 0.5, 0.5] },
       mass: 18, ccd: true, farBehavior: 'unload',
+      collisionGroups: collisionGroups(COLLISION.PROP, COLLISION.WORLD | COLLISION.VEHICLE | COLLISION.PROP | COLLISION.PLAYER),
     }, new THREE.Vector3(x, 0.8, z));
+    crateEntries.push(entry);
   }
 
   visualStreamer = new VisualStreamer(scene, (cx, cz) => city.buildChunk(cx, cz), 2, 2);
@@ -394,9 +446,11 @@ let settingsPreset = 'balanced';
 
 function applyPreset(p: string): void {
   settingsPreset = p;
-  if (p === 'performance') renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1));
-  else if (p === 'ultra') renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  else renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  perf.resetScale();
+  if (p === 'performance') { postfx.setEnabled(false); renderer.shadowMap.enabled = false; }
+  else if (p === 'ultra') { postfx.setEnabled(true); postfx.setBloom(0.28); renderer.shadowMap.enabled = true; }
+  else { postfx.setEnabled(true); postfx.setBloom(0.22); renderer.shadowMap.enabled = true; }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5) * perf.scale);
 }
 
 /* ------------------------------------------------------------------ */
@@ -537,14 +591,17 @@ function updateCamera(dt: number, idle: boolean): void {
 
 function animate(): void {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.08);
+  const rawDt = clock.getDelta();
+  const dt = Math.min(rawDt, 0.08);
   gameTime += dt;
+  perf.update(rawDt);          // reads last frame's counters …
+  renderer.info.reset();       // … then clears them for this frame's passes
 
   if (!started) {
     input.camYaw += dt * 0.06;
     updateCamera(dt, true);
     sky.update(dt, camera.position);
-    renderer.render(scene, camera);
+    postfx.render(dt, () => renderer.render(scene, camera));
     return;
   }
 
@@ -737,6 +794,14 @@ function animate(): void {
       player.x = ccar.x; player.z = ccar.z; player.yaw = ccar.heading;
     }
 
+    /* destructible props: a hard impact (car hit, long fall) shatters a crate */
+    for (const e of crateEntries) {
+      if (!e.body || e.unloaded) continue;
+      const lv = e.body.linvel();
+      const sp2 = lv.x * lv.x + lv.y * lv.y + lv.z * lv.z;
+      if (sp2 > 49) smashCrate(e);
+    }
+
     mgr.syncMeshes();
     streamer.update(_tv);
     streamer.flush();
@@ -788,7 +853,7 @@ function animate(): void {
     });
   }
 
-  renderer.render(scene, camera);
+  postfx.render(dt, () => renderer.render(scene, camera));
 }
 
 /* ------------------------------------------------------------------ */

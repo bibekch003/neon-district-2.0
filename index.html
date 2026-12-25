@@ -48,6 +48,10 @@ button{font-family:inherit;color:inherit}
 #cross.on{display:block}
 #prompt{position:fixed;left:50%;bottom:74px;transform:translateX(-50%);z-index:11;display:none;font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:#04121a;background:var(--cyan);padding:8px 14px;border-radius:9px}
 #prompt.on{display:block}
+#perf{position:fixed;left:14px;top:50%;transform:translateY(-50%);z-index:14;display:none;white-space:pre;
+  font-family:var(--mono);font-size:10px;line-height:1.5;color:#bfe6f2;background:rgba(6,10,16,.7);
+  border:1px solid var(--line);border-radius:8px;padding:8px 10px;pointer-events:none}
+#perf.on{display:block}
 #toast{position:fixed;left:50%;top:20%;transform:translateX(-50%);z-index:12;opacity:0;pointer-events:none;font-size:16px;color:#eaf6ff;background:rgba(8,14,22,.86);border:1px solid rgba(95,227,245,.45);border-radius:12px;padding:12px 20px;transition:opacity .35s, transform .35s}
 #toast.on{opacity:1;transform:translateX(-50%) translateY(-6px)}
 #toolbar{position:fixed;left:14px;bottom:16px;z-index:12;display:flex;flex-direction:column;gap:6px}
@@ -102,7 +106,7 @@ h1{font-size:clamp(34px,7vw,64px);line-height:.94;letter-spacing:-.035em;margin:
   #hint{font-size:9px;padding:7px 10px;letter-spacing:.06em;white-space:normal;max-width:92vw}
 }
 </style>
-  <script type="module" crossorigin src="./assets/index-Cwe7rQNI.js"></script>
+  <script type="module" crossorigin src="./assets/index-Dneh1oMm.js"></script>
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -127,6 +131,7 @@ h1{font-size:clamp(34px,7vw,64px);line-height:.94;letter-spacing:-.035em;margin:
   <button id="tbMenu" title="Menu (Esc)"><b>☰</b><small>MENU</small></button>
 </div>
 <div id="prompt"></div>
+<div id="perf"></div>
 <div id="toast"></div>
 <div id="hint"><b>WASD</b> move · <b>mouse</b> look · <b>click</b> walk · <b>F</b> car · <b>Tab</b> phone · <b>toolbar</b> bottom-left · <b>Esc</b> menu</div>
 

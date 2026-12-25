@@ -29,6 +29,8 @@ export interface DynamicSpawn {
   offsetY?: number;
   /** Lock X/Z rotation so a car cannot flip. */
   lockUpright?: boolean;
+  /** Rapier collision groups — (membership << 16) | filter. */
+  collisionGroups?: number;
 }
 
 export interface DynamicEntry {
@@ -132,6 +134,7 @@ export class PhysicsWorldManager {
     cd.setFriction(spawn.friction ?? 0.8);
     cd.setRestitution(spawn.restitution ?? 0.1);
     if (spawn.offsetY) cd.setTranslation(0, spawn.offsetY, 0);
+    if (spawn.collisionGroups !== undefined) cd.setCollisionGroups(spawn.collisionGroups);
     return cd;
   }
 

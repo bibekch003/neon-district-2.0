@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import { CITY, PHYS } from '../config';
+import { makeNoiseNormalMap, makeNoiseRoughnessMap } from './textures';
 
 export interface Building { x0: number; x1: number; z0: number; z1: number; cx: number; cz: number; h: number; tint: number; }
 
@@ -75,11 +76,19 @@ export function buildCity(scene: THREE.Scene): CityWorld {
     const xMin = -span / 2;
     const width = xMax - xMin;
     const depth = span;
-    tex.repeat.set(width / CITY.cell, depth / CITY.cell);
+    const tilesX = width / CITY.cell, tilesY = depth / CITY.cell;
+    tex.repeat.set(tilesX, tilesY);
     tex.offset.set(0.5, 0.5);
+    const normalMap = makeNoiseNormalMap(128, 2.2);
+    normalMap.repeat.set(tilesX, tilesY);
+    const roughnessMap = makeNoiseRoughnessMap(128, 0.9, 0.1);
+    roughnessMap.repeat.set(tilesX, tilesY);
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(width, depth),
-      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }),
+      new THREE.MeshStandardMaterial({
+        map: tex, normalMap, normalScale: new THREE.Vector2(0.6, 0.6),
+        roughnessMap, roughness: 1, metalness: 0.05,
+      }),
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.set((xMax + xMin) / 2, 0, 0);
@@ -240,12 +249,18 @@ export function buildCity(scene: THREE.Scene): CityWorld {
         geo = new THREE.BoxGeometry(w, b.h, d);
         buildingGeoCache.set(gk, geo);
       }
+      /* one material (not a 6-material array) = 1 draw call instead of 6 */
       const side = sideMaterial(w, b.h, b.tint);
-      const mesh = new THREE.Mesh(geo, [side, side, roofMat, roofMat, side, side]);
+      const mesh = new THREE.Mesh(geo, side);
       mesh.position.set(b.cx, b.h / 2 + 0.3, b.cz);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       g.add(mesh);
+
+      const roof = new THREE.Mesh(new THREE.PlaneGeometry(w, d), roofMat);
+      roof.rotation.x = -Math.PI / 2;
+      roof.position.set(b.cx, b.h + 0.31, b.cz);
+      g.add(roof);
 
       if (b.h > 24) {
         const box = new THREE.Mesh(new THREE.BoxGeometry(w * 0.3, 1.4, d * 0.3), roofMat);

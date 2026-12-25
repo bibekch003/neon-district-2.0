@@ -65,3 +65,15 @@ export const PRESETS: Record<GraphicsPreset, GraphicsSettings> = {
 
 export const WEATHER_TYPES = ['clear', 'cloudy', 'rain', 'fog'] as const;
 export type WeatherType = (typeof WEATHER_TYPES)[number];
+
+/** Rapier collision groups: (membership << 16) | filter */
+export const COLLISION = {
+  WORLD: 0x0001,
+  VEHICLE: 0x0002,
+  PROP: 0x0004,
+  PLAYER: 0x0008,
+  ALL: 0xffff,
+} as const;
+
+export const collisionGroups = (membership: number, filter: number): number =>
+  ((membership << 16) | filter) >>> 0;

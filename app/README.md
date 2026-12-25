@@ -15,6 +15,8 @@ Open the printed URL. Click **NEW GAME**.
 
 ## Controls
 
+**F3** — performance overlay (FPS, frame time, draw calls)
+
 | Key | Action |
 |-----|--------|
 | WASD | walk / drive |

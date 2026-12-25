@@ -77,3 +77,16 @@ near 1 / mid 7 / far 16 with 16 bodies unloaded and 6 chunks loaded.
   Shift descends, land before getting out).
 - 26 vehicle types total (16 land, 7 water, 3 air), all data-driven.
 - Not done: rail (train / metro / tram), district boundaries, landmarks.
+
+## Performance & rendering pass (v2.4)
+
+- PerfMonitor: rolling FPS / frame-time, adaptive resolution scale (drops when below 90% of
+  60 fps, recovers above 97%), F3 debug overlay with draw calls, triangles, geometries, textures.
+- Post-processing: EffectComposer with MSAA HDR target, UnrealBloomPass, OutputPass (ACES).
+  Disabled on the "performance" preset.
+- PBR: procedural normal + roughness maps on the road, image-based lighting (RoomEnvironment PMREM).
+- Draw-call reduction: buildings use 1 material + roof plane instead of a 6-material array
+  (1334 -> ~950 draw calls measured in the headless run).
+- Physics: Rapier collision layers (world / vehicle / prop / player), CCD on fast bodies,
+  destructible crates that shatter into 4 debris bodies on a hard impact.
+- Fixed-timestep physics (1/60, max 5 substeps, clamped frame delta) already in place.
