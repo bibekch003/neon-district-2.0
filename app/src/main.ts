@@ -23,6 +23,10 @@ import { Hud, makeMarker } from './ui/hud';
 import { Phone } from './ui/phone';
 import { MissionManager, MISSIONS, MISSIONS_BY_ID, type MissionDef } from './missions/missions';
 import { SaveManager, defaultSave, xpForLevel, type SaveData } from './core/save';
+import { WeaponSystem } from './combat/weapons';
+import { PoliceSystem } from './ai/police';
+import { Radio } from './audio/radio';
+import { CheckpointSystem } from './missions/checkpoints';
 
 /* ------------------------------------------------------------------ */
 /* renderer / scene                                                    */
@@ -91,6 +95,10 @@ const audio = new AudioSystem();
 const input = new Input(canvas);
 const missions = new MissionManager();
 const saves = new SaveManager();
+const weapons = new WeaponSystem(scene);
+const police = new PoliceSystem(scene);
+const radio = new Radio();
+const checkpoints = new CheckpointSystem(scene);
 
 const marker = makeMarker();
 scene.add(marker);
@@ -110,6 +118,13 @@ let money = 0;
 let xp = 0;
 let level = 1;
 
+let health = 100;
+let camRear = false;          // C — manual rear view
+let bigMapOpen = false;       // M — full-screen map (pauses the sim)
+let btnFlyUp = false;         // on-screen buttons held down
+let btnFlyDown = false;
+const deadPeds: Array<{ ped: any; t: number }> = [];
+
 /* ------------------------------------------------------------------ */
 /* vehicles + peds (visual, bodies attached after physics is ready)     */
 /* ------------------------------------------------------------------ */
@@ -123,6 +138,7 @@ function addCar(x: number, z: number, heading: number, typeId: string, npc: bool
   mesh.rotation.y = heading;
   scene.add(mesh);
   const car: Car = { id: 'car' + carSeq++, type, mesh, x, z, heading, speed: 0, npc };
+  mesh.userData.car = car;
   cars.push(car);
   return car;
 }
@@ -508,6 +524,7 @@ function pickPedAt(clientX: number, clientY: number): any | null {
 
 input.onWorldClick = (cx, cy) => {
   if (!started) return;
+  if (input.locked) { tryFire(); return; }      // captured mouse = shooting
   const ped = pickPedAt(cx, cy);
   if (ped && !player.inCar) {
     const line = PED_LINES[(Math.abs(Math.floor(ped.from.x + ped.from.z)) % PED_LINES.length)];
@@ -534,6 +551,10 @@ input.onWorldClick = (cx, cy) => {
 /* ------------------------------------------------------------------ */
 function enterCar(car: Car): void {
   if (!car || player.inCar) return;
+  if (!car.npc && !(car as any).stolen) {
+    (car as any).stolen = true;
+    police.addWanted(1);
+  }
   player.inCar = car;
   playerMesh.group.visible = false;
   steerSmoothed = 0;
@@ -559,6 +580,109 @@ function exitCar(): void {
   c.speed = 0;
   steerSmoothed = 0;
 }
+
+function minimapInput() {
+  const step = missions.objective;
+  return {
+    player: { x: player.x, z: player.z, yaw: player.yaw },
+    marker: step && step.x !== undefined && step.z !== undefined ? { x: step.x, z: step.z } : null,
+    waypoint: wp ? { x: wp.x, z: wp.z } : null,
+    checkpoints: checkpoints.markers.filter((m) => m.visible).map((m) => ({ x: m.position.x, z: m.position.z })),
+    police: police.positions(),
+    missionTarget: checkpoints.targetPos(),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* combat, police, checkpoints, map                                    */
+/* ------------------------------------------------------------------ */
+function damagePlayer(dmg: number): void {
+  health = Math.max(0, health - dmg);
+  hud.setHealth(health);
+  if (health <= 0) {
+    health = 100; hud.setHealth(100);
+    if (player.inCar) exitCar();
+    player.x = 0; player.z = 30; player.y = 0; player.vy = 0;
+    if (playerBody) playerBody.setTranslation({ x: 0, y: PLAYER_REST + 0.05, z: 30 }, true);
+    police.clearWanted();
+    hud.setWanted(0);
+    hud.toast('You were taken down — back at the safe house');
+  }
+}
+
+function killPed(ped: any): void {
+  if (ped.dead) return;
+  ped.dead = true;
+  ped.mesh.visible = false;
+  deadPeds.push({ ped, t: gameTime + 25 });
+  audio.chime([180, 120], 0.05);
+}
+
+const _fireOrigin = new THREE.Vector3();
+const _fireDir = new THREE.Vector3();
+let lastWantedAt = -10;
+
+function tryFire(): void {
+  if (!started || bigMapOpen) return;
+  if (!weapons.canFire()) return;
+
+  camera.getWorldPosition(_fireOrigin);
+  camera.getWorldDirection(_fireDir);
+  const muzzle = _fireOrigin.clone().addScaledVector(_fireDir, 0.7);
+  muzzle.y -= 0.22;
+
+  ndc.set(0, 0);
+  raycaster.setFromCamera(ndc, camera);
+  raycaster.far = weapons.def.range;
+  const targets: THREE.Object3D[] = [
+    ...peds.filter((p: any) => !p.dead).map((p) => p.mesh),
+    ...cars.map((c) => c.mesh),
+    ...police.cars.map((c) => c.mesh),
+  ];
+  const hits = raycaster.intersectObjects(targets, true);
+  raycaster.far = Infinity;
+
+  const hit = hits[0];
+  const end = hit ? hit.point.clone() : _fireOrigin.clone().addScaledVector(_fireDir, weapons.def.range);
+  weapons.fire(muzzle, end);
+  audio.chime([320, 180], 0.05);
+
+  if (hit) {
+    let o: any = hit.object;
+    while (o && !(o.userData && (o.userData.ped || o.userData.car || o.userData.police))) o = o.parent;
+    if (o?.userData.ped) killPed(o.userData.ped);
+    else if (o?.userData.police) o.userData.police.hp -= weapons.def.damage;
+    else if (o?.userData.car) (o.userData.car as any).hp = ((o.userData.car as any).hp ?? 100) - weapons.def.damage;
+  }
+
+  if (gameTime - lastWantedAt > 1.5) {
+    lastWantedAt = gameTime;
+    police.addWanted(1);
+  }
+}
+
+/* a car that hits a pedestrian at speed kills them and raises the wanted level */
+function runOverCheck(car: Car): void {
+  if (Math.abs(car.speed) < 6) return;
+  for (const p of peds as any[]) {
+    if (p.dead) continue;
+    const dx = p.mesh.position.x - car.x, dz = p.mesh.position.z - car.z;
+    if (dx * dx + dz * dz < 5) {
+      killPed(p);
+      police.addWanted(1);
+    }
+  }
+}
+
+police.onRam = (dmg) => damagePlayer(dmg);
+checkpoints.onStart = (d) => { hud.toast('Mission started — ' + d.name); audio.chime([660]); };
+checkpoints.onComplete = (d) => {
+  money += d.reward;
+  hud.setMoney(money);
+  hud.toast('Mission complete  +$' + d.reward);
+  audio.chime([523, 659, 784]);
+};
+checkpoints.onFail = (d) => hud.toast('Mission failed — ' + d.name);
 
 /* ------------------------------------------------------------------ */
 /* main loop                                                           */
@@ -596,6 +720,14 @@ function animate(): void {
   gameTime += dt;
   perf.update(rawDt);          // reads last frame's counters …
   renderer.info.reset();       // … then clears them for this frame's passes
+
+  /* full-screen map (M) pauses the simulation while it is open */
+  if (bigMapOpen) {
+    const bm = document.getElementById('bigMapCanvas') as HTMLCanvasElement | null;
+    if (bm) hud.drawBigMap(bm, minimapInput());
+    postfx.render(dt, () => renderer.render(scene, camera));
+    return;
+  }
 
   if (!started) {
     input.camYaw += dt * 0.06;
@@ -651,6 +783,9 @@ function animate(): void {
     if (moving) player.yaw = Math.atan2(mx, mz);
 
     if (input.keys.Space && player.onGround) { player.vy = PLAYER.jumpSpeed; player.onGround = false; }
+    /* jetpack — Page Up / Page Down or the on-screen buttons */
+    if (input.keys.PageUp || btnFlyUp) { player.vy = 9; player.onGround = false; }
+    if (input.keys.PageDown || btnFlyDown) { player.vy = -9; }
     player.vy -= PLAYER.gravity * dt;
     if (player.vy < -30) player.vy = -30;
 
@@ -724,9 +859,13 @@ function animate(): void {
       car.body.setRotation({ x: _qy.x, y: _qy.y, z: _qy.z, w: _qy.w }, true);
     }
 
+    runOverCheck(car);
     audio.setEngine(car.speed, true);
 
-    const want = car.heading + Math.PI;
+    /* chase camera sits behind the car; reversing (S) or the C key flips to a front-facing rear view */
+    const reversing = car.speed < -0.5;
+    const rear = camRear || reversing;
+    const want = car.heading + (rear ? 0 : Math.PI);
     let diff = want - input.camYaw;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
@@ -841,16 +980,33 @@ function animate(): void {
   marker.rotation.y += dt * 0.8;
   if (wpMarker && wpMarker.visible) wpMarker.rotation.y += dt * 1.6;
 
+  /* ---- combat, police, checkpoints, radio ---- */
+  weapons.update(dt);
+  if (input.locked && input.mouseDown && weapons.def.auto) tryFire();
+
+  police.update(dt, player.x, player.z, gameTime);
+  hud.setWanted(police.wanted);
+
+  checkpoints.update(dt, player.x, player.z);
+  const cpActive = checkpoints.active;
+  hud.missionBanner(cpActive ? cpActive.def.name : null, cpActive ? cpActive.timeLeft : null);
+
+  radio.update(dt);
+
+  for (let i = deadPeds.length - 1; i >= 0; i--) {
+    if (gameTime > deadPeds[i].t) {
+      deadPeds[i].ped.dead = false;
+      deadPeds[i].ped.mesh.visible = true;
+      deadPeds.splice(i, 1);
+    }
+  }
+
   /* ---- camera + minimap ---- */
   updateCamera(dt, false);
   frames++;
   if (frames % 3 === 0) {
     const step = missions.objective;
-    hud.drawMinimap({
-      player: { x: player.x, z: player.z, yaw: player.yaw },
-      marker: step && step.x !== undefined && step.z !== undefined ? { x: step.x, z: step.z } : null,
-      waypoint: wp ? { x: wp.x, z: wp.z } : null,
-    });
+    hud.drawMinimap(minimapInput());
   }
 
   postfx.render(dt, () => renderer.render(scene, camera));
@@ -867,6 +1023,7 @@ function beginPlay(): void {
   started = true;
   startEl.classList.add('hidden');
   audio.start();
+  if (audio.context && audio.masterOut) radio.attach(audio.context, audio.masterOut);
   // the mouse stays free so the toolbar / phone are clickable; clicking the
   // canvas captures the pointer for look control (Esc releases it again)
   setTimeout(() => document.getElementById('hint')?.classList.add('fade'), 14000);
@@ -905,14 +1062,73 @@ input.onLockChange = (locked) => {
   document.getElementById('cross')?.classList.toggle('on', locked);
 };
 
+function toggleBigMap(): void {
+  bigMapOpen = !bigMapOpen;
+  document.getElementById('bigMap')?.classList.toggle('hidden', !bigMapOpen);
+  if (bigMapOpen && document.pointerLockElement) document.exitPointerLock();
+}
+
+function cycleRadio(): void {
+  const label = radio.cycle();
+  hud.toast('Radio: ' + label);
+  const btn = document.getElementById('btnRadio');
+  if (btn) (btn.querySelector('small') as HTMLElement).textContent = 'RADIO · ' + label;
+}
+
+function toggleCam(): void {
+  camRear = !camRear;
+  document.getElementById('btnCam')?.classList.toggle('on', camRear);
+  hud.toast(camRear ? 'Camera: rear view' : 'Camera: chase view');
+}
+
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Tab') { e.preventDefault(); if (started) phone.toggle(); }
   if (e.code === 'Escape' && phone.open) phone.toggle();
-  if (e.code === 'KeyM') {
-    audio.setEnabled(!audio.enabled);
-    document.getElementById('soundBtn')?.classList.toggle('off', !audio.enabled);
-  }
+  if (e.code === 'KeyM' && started) { e.preventDefault(); toggleBigMap(); }
+  if (e.code === 'KeyC' && started) toggleCam();
+  if (e.code === 'KeyR' && started) cycleRadio();
+  if (e.code === 'Digit1' && started) selectWeapon('pistol');
+  if (e.code === 'Digit2' && started) selectWeapon('rifle');
+  if (e.code === 'KeyE' && started) { /* same as F */ input.keys.KeyF = true; setTimeout(() => { input.keys.KeyF = false; }, 80); }
 });
+
+function selectWeapon(id: 'pistol' | 'rifle'): void {
+  weapons.select(id);
+  document.getElementById('btnPistol')?.classList.toggle('on', id === 'pistol');
+  document.getElementById('btnRifle')?.classList.toggle('on', id === 'rifle');
+  hud.toast('Weapon: ' + weapons.def.name);
+}
+
+/* ---------- on-screen action bar ---------- */
+const bindClick = (id: string, fn: () => void) => document.getElementById(id)?.addEventListener('click', fn);
+bindClick('btnMap', toggleBigMap);
+document.getElementById('bigMap')?.addEventListener('click', () => { if (bigMapOpen) toggleBigMap(); });
+bindClick('btnCam', toggleCam);
+bindClick('btnPistol', () => selectWeapon('pistol'));
+bindClick('btnRifle', () => selectWeapon('rifle'));
+bindClick('btnFire', () => tryFire());
+bindClick('btnRadio', cycleRadio);
+bindClick('btnClear', () => { police.clearWanted(); hud.setWanted(0); hud.toast('Wanted level cleared'); });
+bindClick('btnCar', () => { input.keys.KeyF = true; setTimeout(() => { input.keys.KeyF = false; }, 80); });
+bindClick('btnNext', () => {
+  const target = checkpoints.nearestStart(player.x, player.z);
+  if (target) {
+    if (player.inCar) exitCar();
+    player.x = target.x; player.z = target.z;
+    if (playerBody) playerBody.setTranslation({ x: target.x, y: PLAYER_REST + 0.05, z: target.z }, true);
+    hud.toast('Teleported to the nearest mission checkpoint');
+  } else hud.toast('No mission checkpoints left');
+});
+{
+  const up = document.getElementById('btnFlyUp');
+  const down = document.getElementById('btnFlyDown');
+  up?.addEventListener('pointerdown', () => { btnFlyUp = true; up.classList.add('on'); });
+  up?.addEventListener('pointerup', () => { btnFlyUp = false; up.classList.remove('on'); });
+  up?.addEventListener('pointerleave', () => { btnFlyUp = false; up.classList.remove('on'); });
+  down?.addEventListener('pointerdown', () => { btnFlyDown = true; down.classList.add('on'); });
+  down?.addEventListener('pointerup', () => { btnFlyDown = false; down.classList.remove('on'); });
+  down?.addEventListener('pointerleave', () => { btnFlyDown = false; down.classList.remove('on'); });
+}
 
 document.getElementById('soundBtn')?.addEventListener('click', () => {
   audio.setEnabled(!audio.enabled);
@@ -940,6 +1156,8 @@ document.getElementById('tbMenu')?.addEventListener('click', () => {
 /* boot                                                                */
 /* ------------------------------------------------------------------ */
 hud.setMoney(0);
+hud.setHealth(100);
+hud.setWanted(0);
 hud.setObjective('Loading the city…');
 animate();
 
@@ -963,4 +1181,10 @@ initPhysics().then(() => {
   save: () => autosave(),
   phone, sky, input,
   MISSIONS_BY_ID,
+  weapons, police, checkpoints, radio,
+  get health() { return health; },
+  fire: tryFire,
+  bigMap: () => bigMapOpen,
+  selectWeapon,
+  toggleBigMap, toggleCam, cycleRadio,
 };

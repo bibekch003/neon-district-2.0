@@ -15,6 +15,21 @@ Open the printed URL. Click **NEW GAME**.
 
 ## Controls
 
+| Key | Action |
+| --- | --- |
+| `W A S D` | move / drive |
+| `Shift` | sprint · `Space` jump (handbrake in a car) |
+| `Page Up` / `Page Down` | jetpack up / down |
+| `F` or `E` | enter / exit vehicle |
+| `1` / `2` | pistol / rifle — **click** fires |
+| `C` | camera: chase ⇄ rear view (auto-rear while reversing) |
+| `M` | full-screen map (pauses) |
+| `R` | radio station (3 synths + off) |
+| `Tab` | phone · `Esc` menu · `F3` perf overlay |
+
+Every one of these also has a clickable button in the **action bar** on the right.
+
+
 **F3** — performance overlay (FPS, frame time, draw calls)
 
 | Key | Action |

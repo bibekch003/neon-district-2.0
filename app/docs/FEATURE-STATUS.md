@@ -90,3 +90,17 @@ near 1 / mid 7 / far 16 with 16 bodies unloaded and 6 chunks loaded.
 - Physics: Rapier collision layers (world / vehicle / prop / player), CCD on fast bodies,
   destructible crates that shatter into 4 debris bodies on a hard impact.
 - Fixed-timestep physics (1/60, max 5 substeps, clamped frame delta) already in place.
+
+## GTA-style pass (v2.5)
+
+- HUD: health bar, wanted stars, mission banner with timer, rotating minimap (roads, player,
+  checkpoints, police), 11-button action bar (fly up/down, map, car, camera, pistol, rifle,
+  fire, next mission, clear wanted, radio).
+- Jetpack (Page Up / Page Down), full-screen map (M, pauses the sim), camera toggle (C) and
+  automatic rear view while reversing.
+- Weapons: pistol + rifle (keys 1/2), hitscan raycast against peds, cars and police, tracer
+  lines and muzzle flash; shooting / running over peds / stealing cars raises the wanted level.
+- Police: up to 3 chasing patrol cars with flashing lights, ram damage, 15 s out-of-sight clear.
+- Checkpoint missions: glowing cylinders, timed runs, cash rewards, "next mission" teleport.
+- Radio: 3 procedural Web Audio synth stations + off (R).
+- Not done: ragdolls, vehicle suspension, audio for sirens (sirens are visual only).

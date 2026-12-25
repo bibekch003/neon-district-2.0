@@ -10,6 +10,9 @@ export class AudioSystem {
   enabled = true;
   volume = 0.8;
 
+  get context(): AudioContext | null { return this.ctx; }
+  get masterOut(): GainNode | null { return this.master; }
+
   /** Must be called from a user gesture (click). */
   start(): void {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }

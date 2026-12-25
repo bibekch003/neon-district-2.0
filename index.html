@@ -34,8 +34,27 @@ button{font-family:inherit;color:inherit}
 #xpbar{height:3px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:5px}
 #xpbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#39cfe0,#7ff0ff);transition:width .4s}
 
-#mapWrap{position:fixed;top:14px;right:14px;z-index:10;padding:8px;border-radius:14px;background:rgba(8,12,18,.62);border:1px solid var(--line);backdrop-filter:blur(10px)}
-#minimap{display:block;border-radius:8px;width:120px;height:120px}
+#mapWrap{position:fixed;left:14px;bottom:14px;z-index:10;padding:8px;border-radius:14px;background:rgba(8,12,18,.62);border:1px solid var(--line);backdrop-filter:blur(10px)}
+#minimap{display:block;border-radius:8px;width:150px;height:150px}
+#stars{position:fixed;right:16px;top:14px;z-index:10;font-size:20px;letter-spacing:2px;color:rgba(255,255,255,.16);text-shadow:0 0 8px rgba(0,0,0,.6)}
+#stars b{color:#ffd24d;font-weight:400}
+#vitalBox small{display:block;font-family:var(--mono);font-size:7.5px;letter-spacing:.14em;color:var(--dim);margin-bottom:3px}
+#healthBar{width:150px;height:7px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden}
+#healthFill{display:block;height:100%;width:100%;background:linear-gradient(90deg,#3fd47a,#8bf0a8);transition:width .2s}
+#missionBanner{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:11;display:none;text-align:center;
+  background:rgba(8,12,18,.72);border:1px solid rgba(255,184,107,.45);border-radius:12px;padding:8px 18px;backdrop-filter:blur(10px)}
+#missionBanner.on{display:block}
+#missionBanner b{display:block;font-size:13px;color:#ffcf8a;letter-spacing:.06em}
+#missionBanner span{font-family:var(--mono);font-size:12px;color:#eaf6ff}
+#actionBar{position:fixed;right:14px;bottom:14px;z-index:12;display:flex;flex-direction:column;gap:5px;max-height:78vh;overflow:auto}
+#actionBar button{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;border:1px solid var(--line);
+  background:rgba(8,12,18,.66);backdrop-filter:blur(10px);color:#dceaf6;cursor:pointer;font-family:var(--mono);font-size:9px;letter-spacing:.1em}
+#actionBar button b{font-size:13px;line-height:1;color:var(--cyan);font-weight:400}
+#actionBar button:hover{border-color:rgba(95,227,245,.55);background:rgba(95,227,245,.14)}
+#actionBar button.on{border-color:var(--amber);color:#ffe0b0}
+#actionBar button.on b{color:var(--amber)}
+.bigmap-card{padding:18px;border-radius:18px;border:1px solid var(--line);background:rgba(8,12,18,.92)}
+#bigMapCanvas{display:block;width:min(78vh,86vw);height:min(78vh,86vw);border-radius:12px;border:1px solid var(--line);margin-top:10px}
 #soundBtn{position:fixed;right:14px;top:160px;z-index:25;width:30px;height:30px;border-radius:9px;border:1px solid var(--line);background:rgba(8,12,18,.62);color:#cfe6f5;cursor:pointer;font-size:13px;display:grid;place-items:center}
 #soundBtn.off{opacity:.45}
 
@@ -54,7 +73,7 @@ button{font-family:inherit;color:inherit}
 #perf.on{display:block}
 #toast{position:fixed;left:50%;top:20%;transform:translateX(-50%);z-index:12;opacity:0;pointer-events:none;font-size:16px;color:#eaf6ff;background:rgba(8,14,22,.86);border:1px solid rgba(95,227,245,.45);border-radius:12px;padding:12px 20px;transition:opacity .35s, transform .35s}
 #toast.on{opacity:1;transform:translateX(-50%) translateY(-6px)}
-#toolbar{position:fixed;left:14px;bottom:16px;z-index:12;display:flex;flex-direction:column;gap:6px}
+#toolbar{position:fixed;left:14px;bottom:182px;z-index:12;display:flex;flex-direction:column;gap:6px}
 #toolbar button{display:flex;align-items:center;gap:8px;padding:8px 12px 8px 10px;border-radius:11px;
   border:1px solid var(--line);background:rgba(8,12,18,.66);backdrop-filter:blur(10px);color:#dceaf6;
   cursor:pointer;font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;transition:.18s}
@@ -102,11 +121,13 @@ h1{font-size:clamp(34px,7vw,64px);line-height:.94;letter-spacing:-.035em;margin:
 
 @media (max-width:640px){
   #hud{max-width:56vw}
-  #minimap{width:96px;height:96px}
+  #minimap{width:110px;height:110px}
+  #actionBar button small{display:none}
+  #actionBar button{padding:7px}
   #hint{font-size:9px;padding:7px 10px;letter-spacing:.06em;white-space:normal;max-width:92vw}
 }
 </style>
-  <script type="module" crossorigin src="./assets/index-Dneh1oMm.js"></script>
+  <script type="module" crossorigin src="./assets/index-DCRmQfuh.js"></script>
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -117,9 +138,13 @@ h1{font-size:clamp(34px,7vw,64px);line-height:.94;letter-spacing:-.035em;margin:
   <div class="panel" id="moneyBox"><small>BANK</small><span id="money">$0</span><div id="xpbar"><i></i></div></div>
   <div class="panel" id="objective"><b>OBJECTIVE</b><span id="objText">Look around the district.</span></div>
   <div class="panel" id="clockPanel"><span id="clock">12:00 ☀</span></div>
+  <div class="panel" id="vitalBox"><small>HEALTH</small><div id="healthBar"><i id="healthFill"></i></div></div>
 </header>
 
-<div id="mapWrap"><canvas id="minimap" width="120" height="120"></canvas></div>
+<div id="stars" title="Wanted level">★★★★★</div>
+<div id="missionBanner"><b id="mTitle"></b><span id="mTimer"></span></div>
+
+<div id="mapWrap"><canvas id="minimap" width="150" height="150"></canvas></div>
 <button id="soundBtn" title="Sound on/off">♪</button>
 
 <div id="speedo"><span id="speedVal">0</span><small>KM/H</small></div>
@@ -130,10 +155,31 @@ h1{font-size:clamp(34px,7vw,64px);line-height:.94;letter-spacing:-.035em;margin:
   <button id="tbSound" title="Sound (M)"><b>♪</b><small>SOUND</small></button>
   <button id="tbMenu" title="Menu (Esc)"><b>☰</b><small>MENU</small></button>
 </div>
+
+<div id="actionBar">
+  <button id="btnFlyUp" title="Fly up (Page Up)"><b>⤒</b><small>FLY UP · PgUp</small></button>
+  <button id="btnFlyDown" title="Fly down (Page Down)"><b>⤓</b><small>FLY DOWN · PgDn</small></button>
+  <button id="btnMap" title="Full map (M)"><b>◈</b><small>MAP · M</small></button>
+  <button id="btnCar" title="Enter / exit car (F)"><b>⛟</b><small>CAR · F</small></button>
+  <button id="btnCam" title="Camera / rear view (C)"><b>◉</b><small>CAMERA · C</small></button>
+  <button id="btnPistol" title="Pistol (1)"><b>①</b><small>PISTOL · 1</small></button>
+  <button id="btnRifle" title="Rifle (2)"><b>②</b><small>RIFLE · 2</small></button>
+  <button id="btnFire" title="Fire (click)"><b>✦</b><small>FIRE</small></button>
+  <button id="btnNext" title="Next mission"><b>➤</b><small>NEXT MISSION</small></button>
+  <button id="btnClear" title="Clear wanted level"><b>★</b><small>CLEAR WANTED</small></button>
+  <button id="btnRadio" title="Radio station (R)"><b>♪</b><small>RADIO · R</small></button>
+</div>
+
+<div id="bigMap" class="overlay hidden">
+  <div class="bigmap-card">
+    <div class="eyebrow">CITY MAP — M to close</div>
+    <canvas id="bigMapCanvas" width="700" height="700"></canvas>
+  </div>
+</div>
 <div id="prompt"></div>
 <div id="perf"></div>
 <div id="toast"></div>
-<div id="hint"><b>WASD</b> move · <b>mouse</b> look · <b>click</b> walk · <b>F</b> car · <b>Tab</b> phone · <b>toolbar</b> bottom-left · <b>Esc</b> menu</div>
+<div id="hint"><b>WASD</b> move · <b>Shift</b> sprint · <b>Space</b> jump · <b>PgUp/PgDn</b> fly · <b>F/E</b> car · <b>1/2</b> weapon · <b>click</b> fire · <b>C</b> camera · <b>M</b> map · <b>R</b> radio · <b>Tab</b> phone · <b>Esc</b> menu</div>
 
 <!-- start menu -->
 <div id="start" class="overlay">

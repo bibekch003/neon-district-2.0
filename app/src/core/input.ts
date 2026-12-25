@@ -4,6 +4,7 @@
 export class Input {
   keys: Record<string, boolean> = {};
   locked = false;
+  mouseDown = false;
   camYaw = 0;
   camPitch = 0.26;
   sensitivity = 1;
@@ -39,6 +40,7 @@ export class Input {
     });
 
     canvas.addEventListener('pointerdown', (e) => {
+      this.mouseDown = true;
       this.dragging = true; this.dragMoved = 0; this.lastX = e.clientX; this.lastY = e.clientY;
       try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     });
@@ -57,6 +59,7 @@ export class Input {
     });
 
     canvas.addEventListener('pointerup', (e) => {
+      this.mouseDown = false;
       this.dragging = false;
       if (this.dragMoved >= 6) return;
       if (this.locked) this.onWorldClick?.(window.innerWidth / 2, window.innerHeight / 2);
