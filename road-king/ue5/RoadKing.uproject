@@ -1,0 +1,19 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.5",
+  "Category": "Simulation",
+  "Description": "Road King - Ultimate Truck Simulator (Unreal Engine 5 source scaffold)",
+  "Modules": [
+    {
+      "Name": "RoadKing",
+      "Type": "Runtime",
+      "LoadingPhase": "Default",
+      "AdditionalDependencies": ["Engine", "UMG"]
+    }
+  ],
+  "Plugins": [
+    { "Name": "ChaosVehiclesPlugin", "Enabled": true },
+    { "Name": "EnhancedInput", "Enabled": true },
+    { "Name": "ModelingToolsEditorMode", "Enabled": false }
+  ]
+}
