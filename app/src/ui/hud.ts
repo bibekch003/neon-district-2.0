@@ -25,7 +25,20 @@ export class Hud {
 
   private w2m(v: number): number { return (v + CITY.radius + 20) * this.mapScale; }
 
+  private clockEl = document.getElementById('clock');
+
   setMoney(v: number): void { this.moneyEl.textContent = '$' + v; }
+
+  /** Wall-clock + weather readout in the HUD. */
+  setClock(timeOfDay: number, weather: string): void {
+    if (!this.clockEl) return;
+    const totalMinutes = Math.floor(timeOfDay * 24 * 60);
+    const hh = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
+    const mm = String(totalMinutes % 60).padStart(2, '0');
+    const icon = weather === 'rain' ? '☂' : weather === 'fog' ? '≡' : weather === 'cloudy' ? '☁' : '☀';
+    const text = `${hh}:${mm} ${icon}`;
+    if (this.clockEl.textContent !== text) this.clockEl.textContent = text;
+  }
   setObjective(text: string): void { this.objEl.textContent = text; }
 
   toast(msg: string): void {

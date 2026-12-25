@@ -11,6 +11,7 @@ import { PhysicsWorldManager } from './physics/PhysicsWorldManager';
 import { ChunkStreamer } from './physics/ChunkStreamer';
 import { buildCity } from './world/city';
 import { SkySystem } from './world/sky';
+import { addCityProps } from './world/props';
 import { makeCarMesh, VEHICLE_TYPES, VEHICLE_IDS, quatFromYaw, type Car } from './vehicles/vehicles';
 import { createPeds, updatePeds, makeHuman, PED_LINES } from './ai/pedestrians';
 import { Input } from './core/input';
@@ -67,6 +68,7 @@ window.addEventListener('resize', () => {
 /* world                                                               */
 /* ------------------------------------------------------------------ */
 const city = buildCity(scene);
+const props = addCityProps(scene, city);
 const sky = new SkySystem(scene, sun, hemi, city.buildingMats, city.lampBulbMat);
 const hud = new Hud();
 const audio = new AudioSystem();
@@ -501,7 +503,9 @@ function animate(): void {
   }
 
   sky.update(dt, camera.position);
+  props.update(gameTime);
   audio.setRain(sky.wetnessLevel);
+  hud.setClock(sky.timeOfDay, sky.weather);
 
   /* keep the shadow camera centred on the player */
   sun.position.set(player.x + 80, 140, player.z + 60);

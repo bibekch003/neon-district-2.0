@@ -37,6 +37,7 @@ cp -r dist/. ../   # publish the new build to the repo root
 - Cars (sedan / sports / SUV), traffic, pedestrians, crates
 - Data-driven missions (8 playable), phone with map and job list, save/load
 - Weather (clear / cloudy / rain / fog), day/night, audio, graphics presets
+- Street detail: crosswalks, cycling traffic lights, benches, bins, hydrants, neon signs; HUD clock
 - ACES tone mapping, soft shadows, sky gradient, stars at night
 - Click pedestrians to talk, click cars to walk to them and get in, click ground to walk there
 

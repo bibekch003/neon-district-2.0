@@ -56,3 +56,11 @@ near 1 / mid 7 / far 16 with 16 bodies unloaded and 6 chunks loaded.
 - Cars gained windscreens and cast shadows; buildings and trees cast shadows; ground receives them.
 - On-screen toolbar (phone / map / sound / menu); pointer capture is opt-in so UI stays clickable.
 - Click pedestrians for a line of dialogue.
+
+## Detail pass (v2.2)
+
+- Crosswalks at every intersection (one instanced mesh, ~700 stripes).
+- Traffic lights at all 36 junctions, cycling green → amber → red.
+- Sidewalk furniture: benches, bins, hydrants on every block.
+- Neon shop signs on half of the buildings.
+- HUD clock + weather icon driven by the sky system.
