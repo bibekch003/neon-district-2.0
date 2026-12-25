@@ -178,7 +178,8 @@ export class Phone {
     this.profileEl.innerHTML =
       `<div class="phone-card"><b>PROFILE</b>` +
       `<h4>Level ${s.level}</h4>` +
-      `<p>Cash: $${s.money}</p><p>Experience: ${s.xp} XP</p></div>`;
+      `<p>Cash: $${s.money}</p><p>Experience: ${s.xp} XP</p>` +
+      `<p class="reward">NEON DISTRICT v2.3</p></div>`;
   }
 
   private buildSettings(): void {
