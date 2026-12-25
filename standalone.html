@@ -2152,6 +2152,7 @@ function drawBigMap() {
 let started = false, paused = false, bigMapOpen = false;
 let camRear = false;
 let btnFlyUp = false, btnFlyDown = false;
+let flyBurstUp = 0, flyBurstDown = 0;   // a quick tap still gives a short jetpack burst
 let steerSmoothed = 0;
 let gameTime = 0;
 let cullTimer = 0;
@@ -2219,8 +2220,10 @@ function updatePlayer(dt) {
   if (moving) { player.x += mx * speed * dt; player.z += mz * speed * dt; }
 
   if (keys.Space && player.onGround) { player.vy = 7.4; player.onGround = false; }
-  if (keys.PageUp || btnFlyUp) { player.vy = 9; player.onGround = false; }
-  if (keys.PageDown || btnFlyDown) player.vy = -9;
+  if (flyBurstUp > 0) flyBurstUp -= dt;
+  if (flyBurstDown > 0) flyBurstDown -= dt;
+  if (keys.PageUp || btnFlyUp || flyBurstUp > 0) { player.vy = 9; player.onGround = false; }
+  if (keys.PageDown || btnFlyDown || flyBurstDown > 0) player.vy = -9;
   player.vy -= 22 * dt;
   player.y += player.vy * dt;
   if (player.y <= 0) { player.y = 0; player.vy = 0; player.onGround = true; }
@@ -2468,16 +2471,32 @@ bindButton('btnFire', () => fire());
 bindButton('btnRadio', cycleRadio);
 bindButton('btnClear', clearWanted);
 bindButton('btnNext', nextMission);
-bindButton('btnCar', () => toggleCar());
+bindButton('btnCar', () => {
+  if (!player.inCar && !nearestCar()) { toast('No car nearby — walk closer to one'); return; }
+  toggleCar();
+});
 
 {
   const up = $('btnFlyUp'), down = $('btnFlyDown');
-  up.addEventListener('pointerdown', () => { btnFlyUp = true; up.classList.add('on'); });
-  up.addEventListener('pointerup', () => { btnFlyUp = false; up.classList.remove('on'); });
-  up.addEventListener('pointerleave', () => { btnFlyUp = false; up.classList.remove('on'); });
-  down.addEventListener('pointerdown', () => { btnFlyDown = true; down.classList.add('on'); });
-  down.addEventListener('pointerup', () => { btnFlyDown = false; down.classList.remove('on'); });
-  down.addEventListener('pointerleave', () => { btnFlyDown = false; down.classList.remove('on'); });
+  let upDownAt = 0, downDownAt = 0;
+
+  up.addEventListener('pointerdown', () => { btnFlyUp = true; upDownAt = performance.now(); up.classList.add('on'); });
+  const releaseUp = () => {
+    if (!btnFlyUp) return;
+    btnFlyUp = false; up.classList.remove('on');
+    if (performance.now() - upDownAt < 300) flyBurstUp = 0.55;   // tap = a short hop
+  };
+  up.addEventListener('pointerup', releaseUp);
+  up.addEventListener('pointerleave', releaseUp);
+
+  down.addEventListener('pointerdown', () => { btnFlyDown = true; downDownAt = performance.now(); down.classList.add('on'); });
+  const releaseDown = () => {
+    if (!btnFlyDown) return;
+    btnFlyDown = false; down.classList.remove('on');
+    if (performance.now() - downDownAt < 300) flyBurstDown = 0.55;
+  };
+  down.addEventListener('pointerup', releaseDown);
+  down.addEventListener('pointerleave', releaseDown);
 }
 
 $('bigMap').addEventListener('click', () => { if (bigMapOpen) toggleBigMap(); });
